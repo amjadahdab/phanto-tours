@@ -608,11 +608,11 @@
 
     const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.04, 250);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMapping = THREE.LinearToneMapping;
+    renderer.toneMappingExposure = 1.02;
     renderer.localClippingEnabled = true;
     container.appendChild(renderer.domElement);
 
@@ -1294,20 +1294,26 @@
       }
     });
 
-    // Lighting Kelvin Presets + Dynamic 5000K Badge
+    const photoMaterials = [];
+    // Lighting Kelvin Presets + Dynamic 5000K Badge (tints photoreal constant materials 1:1 with Phanto iOS)
     function setLightingKelvin(preset) {
       document.querySelectorAll('[data-kelvin]').forEach(b => b.classList.toggle('active', b.dataset.kelvin === preset));
       const badge = document.getElementById('light-badge-kelvin');
+      let tintHex = 0xffffff;
       if (preset === 'warm') {
+        tintHex = 0xfff1df;
         keyLight.color.setHex(0xffe4c4); ambient.color.setHex(0xfff5ea);
         if (badge) badge.textContent = '3200K';
       } else if (preset === 'cool') {
+        tintHex = 0xf2f7ff;
         keyLight.color.setHex(0xeef6ff); ambient.color.setHex(0xf4f9ff);
         if (badge) badge.textContent = '6500K';
       } else {
+        tintHex = 0xffffff;
         keyLight.color.setHex(0xfffaf2); ambient.color.setHex(0xffffff);
         if (badge) badge.textContent = '5000K';
       }
+      for (const pm of photoMaterials) pm.color.setHex(tintHex);
     }
 
     function closePopovers() {
@@ -1558,7 +1564,28 @@
             }
             if (isSyntheticHelper) {
               obj.visible = false;
+              return;
             }
+            // Match Phanto iOS constant photoreal rendering: max 16x anisotropic filtering + zero fake PBR washout
+            const maxAniso = renderer.capabilities.getMaxAnisotropy();
+            const upgradeMat = (m) => {
+              if (!m || !m.map) return m;
+              m.map.anisotropy = maxAniso;
+              m.map.colorSpace = THREE.SRGBColorSpace;
+              m.map.minFilter = THREE.LinearMipmapLinearFilter;
+              m.map.magFilter = THREE.LinearFilter;
+              m.map.generateMipmaps = true;
+              m.map.needsUpdate = true;
+              const basic = new THREE.MeshBasicMaterial({
+                map: m.map,
+                color: 0xffffff,
+                side: THREE.FrontSide,
+                toneMapped: true
+              });
+              photoMaterials.push(basic);
+              return basic;
+            };
+            obj.material = Array.isArray(obj.material) ? obj.material.map(upgradeMat) : upgradeMat(obj.material);
           });
           scene.add(modelRoot);
           modelBox.makeEmpty();
