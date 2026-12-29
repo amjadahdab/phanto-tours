@@ -7,286 +7,427 @@
   <style>
     :root {
       --cream: #faf8f4;
-      --canvas-bg: #f3f0ea;
-      --ink: #161822;
-      --ink-muted: rgba(22, 24, 34, 0.58);
-      --glass: rgba(250, 248, 244, 0.90);
-      --glass-strong: rgba(250, 248, 244, 0.96);
-      --stroke: rgba(22, 24, 34, 0.11);
+      --canvas-bg: #f1eee8;
+      --ink: #171614;
+      --ink-soft: #57534e;
+      --ink-muted: rgba(23, 22, 20, 0.54);
+      --glass: rgba(252, 250, 247, 0.78);
+      --glass-strong: rgba(252, 250, 247, 0.92);
+      --glass-dark: rgba(20, 19, 18, 0.86);
+      --stroke: rgba(23, 22, 20, 0.085);
+      --specular: inset 0 1px 0 rgba(255, 255, 255, 0.88);
       --accent: #1e6bf1;
-      --shadow-sm: 0 4px 16px rgba(15, 18, 28, 0.10);
-      --shadow-lg: 0 14px 36px rgba(15, 18, 28, 0.18);
+      --shadow-island: 0 1px 2px rgba(20, 18, 16, 0.04), 0 10px 30px rgba(20, 18, 16, 0.11);
+      --shadow-float: 0 2px 6px rgba(20, 18, 16, 0.05), 0 18px 46px rgba(20, 18, 16, 0.16);
+      --spring: cubic-bezier(0.22, 1, 0.36, 1);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body {
       width: 100%; height: 100%; overflow: hidden;
       background: var(--canvas-bg);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", sans-serif;
       color: var(--ink);
+      -webkit-font-smoothing: antialiased;
       user-select: none;
     }
     #canvas-container { position: fixed; inset: 0; touch-action: none; }
     #measure-labels { position: fixed; inset: 0; pointer-events: none; z-index: 15; overflow: hidden; }
 
-    /* Floating 3D Measurement Tags */
+    /* Precision 3D Measurement Tags */
     .measure-tag {
       position: absolute;
-      transform: translate(-50%, -115%);
-      background: rgba(22, 24, 34, 0.92);
+      transform: translate(-50%, -120%);
+      background: var(--glass-dark);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
       color: var(--cream);
-      padding: 4px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 700;
+      font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums;
       white-space: nowrap;
-      box-shadow: 0 4px 14px rgba(0,0,0,0.28);
-      border: 1px solid rgba(255,255,255,0.18);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255,255,255,0.16);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       letter-spacing: 0.2px;
     }
 
-    /* Phanto iOS Top Navigation Bar (matches DigitalTwinPhantoChrome) */
+    /* Full-Bleed Floating Top HUD Islands (SF Spatial Studio Aesthetic) */
     .hud-top {
-      position: fixed; top: 0; left: 0; right: 0; height: 56px;
-      padding: 0 16px;
-      background: rgba(250, 248, 244, 0.90);
-      backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
-      border-bottom: 1px solid rgba(27, 25, 23, 0.08);
-      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
-      z-index: 24; gap: 10px;
+      position: fixed; top: 16px; left: 16px; right: 16px;
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 12px; z-index: 24; pointer-events: none;
     }
-    .top-left-group { display: flex; align-items: center; gap: 6px; }
-    .top-center-group {
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      min-width: 0; text-align: center;
+    .top-brand-island {
+      pointer-events: auto;
+      background: var(--glass);
+      backdrop-filter: blur(32px) saturate(190%); -webkit-backdrop-filter: blur(32px) saturate(190%);
+      border: 1px solid var(--stroke);
+      border-radius: 20px; padding: 10px 16px;
+      box-shadow: var(--shadow-island), var(--specular);
+      display: flex; flex-direction: column; gap: 2px;
+      max-width: min(360px, 60vw);
+    }
+    .title-row { display: flex; align-items: center; gap: 8px; }
+    .live-dot {
+      width: 7px; height: 7px; border-radius: 999px; flex: 0 0 auto;
+      background: #10b981;
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
     }
     #tour-title {
-      font-size: 15.5px; font-weight: 700; color: #1B1917;
-      letter-spacing: -0.2px; line-height: 1.15;
-      max-width: 52vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      font-size: 14px; font-weight: 700; color: var(--ink);
+      letter-spacing: -0.25px; line-height: 1.2;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .title-sub-row { display: flex; align-items: center; gap: 6px; margin-top: 1px; }
-    .subtitle-static { font-size: 11.5px; font-weight: 500; color: rgba(27, 25, 23, 0.56); letter-spacing: 0.1px; }
-    .meta-sub { font-size: 11px; font-weight: 600; color: rgba(27, 25, 23, 0.50); white-space: nowrap; }
+    .title-sub-row { display: flex; align-items: center; gap: 6px; padding-left: 15px; }
+    .subtitle-static {
+      font-size: 10px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.75px; color: var(--ink-muted);
+    }
+    .meta-sub { font-size: 10.5px; font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
     #brand-badge {
-      display: none; font-size: 10.5px; font-weight: 700; color: var(--accent);
-      border-left: 1px solid rgba(27,25,23,0.14); padding-left: 7px; white-space: nowrap;
+      display: none; font-size: 10px; font-weight: 700; color: var(--accent);
+      border-left: 1px solid rgba(23,22,20,0.14); padding-left: 6px; white-space: nowrap;
     }
-    .top-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+
+    /* Top-Right Unified Glass Utility Capsule */
+    .top-utility-capsule {
+      pointer-events: auto;
+      display: flex; align-items: center; gap: 2px;
+      background: var(--glass);
+      backdrop-filter: blur(32px) saturate(190%); -webkit-backdrop-filter: blur(32px) saturate(190%);
+      border: 1px solid var(--stroke);
+      border-radius: 999px; padding: 4px 6px;
+      box-shadow: var(--shadow-island), var(--specular);
+    }
+    .cap-div { width: 1px; height: 16px; background: rgba(23, 22, 20, 0.10); margin: 0 2px; }
     .top-btn {
       pointer-events: auto; cursor: pointer;
-      background: rgba(27, 25, 23, 0.05);
-      border: 1px solid rgba(27, 25, 23, 0.09);
-      color: #1B1917; border-radius: 999px;
-      padding: 6px 11px; font-size: 11px; font-weight: 700;
-      transition: transform 0.12s ease, background 0.15s ease;
+      background: transparent; border: none;
+      color: var(--ink); border-radius: 999px;
+      padding: 6px 11px; font-size: 11px; font-weight: 700; letter-spacing: 0.15px;
+      transition: background 0.18s var(--spring), transform 0.15s var(--spring);
     }
-    .top-btn:hover { background: rgba(27, 25, 23, 0.10); }
+    .top-btn:hover { background: rgba(23, 22, 20, 0.065); }
     .top-btn:active { transform: scale(0.94); }
     .top-icon-btn {
       pointer-events: auto; cursor: pointer;
-      width: 34px; height: 34px; border-radius: 999px;
-      background: transparent; border: none; color: #1B1917;
+      width: 32px; height: 32px; border-radius: 999px;
+      background: transparent; border: none; color: var(--ink);
       display: inline-flex; align-items: center; justify-content: center;
-      transition: background 0.14s ease, transform 0.12s ease;
+      transition: background 0.18s var(--spring), transform 0.15s var(--spring);
     }
-    .top-icon-btn:hover { background: rgba(27, 25, 23, 0.07); }
+    .top-icon-btn:hover { background: rgba(23, 22, 20, 0.065); }
     .top-icon-btn:active { transform: scale(0.92); }
-    .top-icon-btn svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+    .top-icon-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
-    /* Phanto iOS Top-Left Floating LAYERS Pill */
-    .layers-pill {
-      position: fixed; top: 70px; left: 16px; z-index: 23;
-      pointer-events: auto; cursor: pointer;
-      background: rgba(250, 248, 244, 0.94);
-      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(27, 25, 23, 0.09);
-      border-radius: 999px; padding: 9px 15px;
-      display: inline-flex; align-items: center; gap: 7px;
-      color: #1B1917; font-size: 12px; font-weight: 700; letter-spacing: 0.55px;
-      box-shadow: 0 4px 14px rgba(27, 25, 23, 0.09);
-      transition: transform 0.12s ease, background 0.15s ease;
+    /* Live Rotating Architectural North Compass */
+    .compass-badge {
+      width: 30px; height: 30px; border-radius: 999px;
+      display: inline-flex; align-items: center; justify-content: center;
+      position: relative; pointer-events: none;
     }
-    .layers-pill svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .layers-pill:active { transform: scale(0.95); }
-    .layers-pill.active { background: #1B1917; color: #FAF8F4; border-color: #1B1917; }
+    #compass-needle {
+      width: 18px; height: 18px;
+      transition: transform 0.06s linear;
+    }
 
-    /* Phanto iOS Right Floating Circular Tool Rail (44x44 PhantoCircleToolButton) */
+    /* Floating Top-Left LAYERS Pill */
+    .layers-pill {
+      position: fixed; top: 82px; left: 16px; z-index: 23;
+      pointer-events: auto; cursor: pointer;
+      background: var(--glass);
+      backdrop-filter: blur(28px) saturate(185%); -webkit-backdrop-filter: blur(28px) saturate(185%);
+      border: 1px solid var(--stroke);
+      border-radius: 999px; padding: 8px 14px;
+      display: inline-flex; align-items: center; gap: 7px;
+      color: var(--ink); font-size: 11px; font-weight: 800; letter-spacing: 0.75px;
+      box-shadow: var(--shadow-island), var(--specular);
+      transition: transform 0.18s var(--spring), background 0.2s var(--spring), color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .layers-pill svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .layers-pill:hover { background: var(--glass-strong); transform: translateY(-1px); }
+    .layers-pill:active { transform: scale(0.95); }
+    .layers-pill.active {
+      background: var(--ink); color: var(--cream); border-color: var(--ink);
+      box-shadow: 0 8px 24px rgba(23, 22, 20, 0.28);
+    }
+
+    /* Right Floating Spatial Navigation Rail (Grouped Sculpted Glass Capsules + Slide-Out Labels) */
     .hud-right {
-      position: fixed; right: 14px; top: 108px;
+      position: fixed; right: 16px; top: 50%; transform: translateY(-52%);
       display: flex; flex-direction: column; gap: 10px;
       z-index: 23; pointer-events: none;
     }
-    .icon-btn {
-      pointer-events: auto; cursor: pointer;
-      width: 44px; height: 44px; border-radius: 999px;
-      background: rgba(250, 248, 244, 0.95);
-      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(27, 25, 23, 0.09);
-      color: #1B1917;
-      display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 4px 14px rgba(27, 25, 23, 0.10);
-      transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
+    .rail-capsule {
+      pointer-events: auto;
+      display: flex; flex-direction: column; gap: 4px;
+      background: var(--glass);
+      backdrop-filter: blur(32px) saturate(190%); -webkit-backdrop-filter: blur(32px) saturate(190%);
+      border: 1px solid var(--stroke);
+      border-radius: 999px; padding: 5px;
+      box-shadow: var(--shadow-island), var(--specular);
     }
-    .icon-btn svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
-    .icon-btn:hover { background: #FFFFFF; }
-    .icon-btn:active { transform: scale(0.92); }
-    .icon-btn.active { background: #1B1917; color: #FAF8F4; border-color: #1B1917; box-shadow: 0 6px 18px rgba(27, 25, 23, 0.22); }
+    .icon-btn {
+      pointer-events: auto; cursor: pointer; position: relative;
+      width: 40px; height: 40px; border-radius: 999px;
+      background: transparent; border: none; color: var(--ink);
+      display: flex; align-items: center; justify-content: center;
+      transition: transform 0.18s var(--spring), background 0.2s var(--spring), color 0.18s ease, box-shadow 0.2s ease;
+    }
+    .icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-btn:hover { background: rgba(23, 22, 20, 0.065); }
+    .icon-btn:active { transform: scale(0.91); }
+    .icon-btn.active {
+      background: var(--ink); color: var(--cream);
+      box-shadow: 0 6px 16px rgba(23, 22, 20, 0.26);
+    }
+    /* Tactile Slide-Out Tooltip Pill on Desktop Hover */
+    .icon-btn::before {
+      content: attr(data-tip);
+      position: absolute; right: calc(100% + 10px); top: 50%;
+      transform: translateY(-50%) translateX(6px);
+      background: var(--glass-dark); color: var(--cream);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      font-size: 11px; font-weight: 700; letter-spacing: 0.15px;
+      padding: 5px 10px; border-radius: 999px; white-space: nowrap;
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 8px 22px rgba(0,0,0,0.22);
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.16s var(--spring), transform 0.18s var(--spring);
+    }
+    @media (hover: hover) {
+      .icon-btn:hover::before { opacity: 1; transform: translateY(-50%) translateX(0); }
+    }
 
-    /* Popover Panels (Layers & Lighting) */
+    /* Spring-Animated Popover Panels (Layers, Objects, Lighting) */
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.97); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes popInCentered {
+      from { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.97); }
+      to   { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    }
     .popover {
       position: fixed;
-      background: rgba(250, 248, 244, 0.96);
-      backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
-      border: 1px solid rgba(27, 25, 23, 0.10);
-      border-radius: 18px; padding: 13px 14px;
-      box-shadow: 0 14px 38px rgba(20, 18, 16, 0.18);
-      z-index: 26; display: none; flex-direction: column; gap: 9px;
-      min-width: 214px;
+      background: var(--glass-strong);
+      backdrop-filter: blur(34px) saturate(190%); -webkit-backdrop-filter: blur(34px) saturate(190%);
+      border: 1px solid var(--stroke);
+      border-radius: 22px; padding: 14px 15px;
+      box-shadow: var(--shadow-float), var(--specular);
+      z-index: 26; display: none; flex-direction: column; gap: 10px;
+      min-width: 226px;
     }
-    #mode-popover { top: 116px; left: 16px; }
-    #lighting-popover { bottom: 102px; left: 50%; transform: translateX(-50%); min-width: 240px; }
-    .pop-title { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.65px; color: rgba(27,25,23,0.52); }
-    .seg-row { display: flex; gap: 5px; }
+    #mode-popover { top: 126px; left: 16px; animation: popIn 0.22s var(--spring); }
+    #lighting-popover { bottom: 106px; left: 50%; transform: translateX(-50%); min-width: 256px; animation: popInCentered 0.22s var(--spring); }
+    #objects-popover {
+      bottom: 106px; left: 50%; transform: translateX(-50%);
+      width: min(376px, calc(100vw - 24px)); padding: 15px;
+      animation: popInCentered 0.22s var(--spring);
+    }
+    .pop-title { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.85px; color: var(--ink-muted); }
+    .seg-row {
+      display: flex; gap: 4px; padding: 3px;
+      background: rgba(23, 22, 20, 0.055); border-radius: 13px;
+    }
     .seg-btn {
-      flex: 1; cursor: pointer; border: 1px solid rgba(27,25,23,0.10);
-      background: rgba(27,25,23,0.04); color: #1B1917;
-      border-radius: 10px; padding: 7px 9px; font-size: 11.5px; font-weight: 700;
-      transition: all 0.14s ease;
+      flex: 1; cursor: pointer; border: none;
+      background: transparent; color: var(--ink-soft);
+      border-radius: 10px; padding: 7px 10px; font-size: 11.5px; font-weight: 700;
+      transition: all 0.18s var(--spring);
     }
-    .seg-btn.active { background: #1B1917; color: #FAF8F4; border-color: #1B1917; }
-    #lighting-popover label { font-size: 11px; font-weight: 700; color: rgba(27,25,23,0.60); display: flex; justify-content: space-between; margin-top: 2px; }
-    #lighting-slider { width: 100%; accent-color: #1B1917; }
+    .seg-btn:hover { color: var(--ink); }
+    .seg-btn.active {
+      background: var(--ink); color: var(--cream);
+      box-shadow: 0 3px 10px rgba(23, 22, 20, 0.22);
+    }
+    #lighting-popover label {
+      font-size: 11px; font-weight: 700; color: var(--ink-muted);
+      display: flex; justify-content: space-between; margin-top: 2px; font-variant-numeric: tabular-nums;
+    }
 
-    /* Center Status Pills */
+    /* Custom Architectural Precision Range Sliders (Zero Browser Defaults) */
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none;
+      width: 100%; height: 4px; border-radius: 999px;
+      background: rgba(23, 22, 20, 0.14); outline: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 18px; height: 18px; border-radius: 999px;
+      background: var(--ink); border: 2.5px solid #fff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+      transition: transform 0.14s var(--spring);
+    }
+    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); }
+
+    /* Center Floating Status Pills */
     #toast-pill {
-      position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
-      background: rgba(27, 25, 23, 0.90); color: #FAF8F4;
-      padding: 7px 15px; border-radius: 999px;
-      font-size: 12px; font-weight: 600; z-index: 28;
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+      background: var(--glass-dark); color: var(--cream);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255,255,255,0.12);
+      padding: 8px 16px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600; z-index: 28;
       display: none; pointer-events: none; white-space: nowrap;
-      box-shadow: 0 6px 22px rgba(0,0,0,0.22);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
     }
     #measure-bar {
-      position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
-      background: rgba(27, 25, 23, 0.92); color: #FAF8F4;
-      padding: 7px 10px 7px 14px; border-radius: 999px;
-      font-size: 12px; font-weight: 600; z-index: 27;
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+      background: var(--glass-dark); color: var(--cream);
+      backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255,255,255,0.13);
+      padding: 7px 10px 7px 16px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 600; z-index: 27;
       display: none; align-items: center; gap: 8px;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.26);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
       max-width: calc(100vw - 24px);
+      animation: popInCentered 0.2s var(--spring);
     }
     .mini-pill {
       cursor: pointer; border: none; border-radius: 999px;
-      padding: 4px 10px; font-size: 11px; font-weight: 700;
-      background: rgba(255,255,255,0.16); color: #fff;
+      padding: 5px 11px; font-size: 11px; font-weight: 700;
+      background: rgba(255, 255, 255, 0.14); color: #fff;
+      transition: background 0.14s ease, transform 0.12s ease;
     }
-    .mini-pill:hover { background: rgba(255,255,255,0.28); }
+    .mini-pill:hover { background: rgba(255, 255, 255, 0.25); }
+    .mini-pill:active { transform: scale(0.94); }
+
+    /* Floorplan 3D Dimension Pill */
+    #fp3d-dims-pill {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+      background: var(--glass);
+      backdrop-filter: blur(28px) saturate(185%); -webkit-backdrop-filter: blur(28px) saturate(185%);
+      border: 1px solid var(--stroke); color: var(--ink);
+      padding: 7px 15px; border-radius: 999px;
+      font-size: 11.5px; font-weight: 700; letter-spacing: 0.2px; font-variant-numeric: tabular-nums;
+      box-shadow: var(--shadow-island), var(--specular);
+      z-index: 22; display: none; pointer-events: none; white-space: nowrap;
+    }
 
     /* Real Photo Station Strip */
     #photo-reel-bar {
-      position: fixed; bottom: 104px; left: 50%; transform: translateX(-50%);
+      position: fixed; bottom: 106px; left: 50%; transform: translateX(-50%);
       display: none; align-items: center; gap: 8px;
-      background: rgba(27, 25, 23, 0.82);
-      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(255,255,255,0.14);
-      padding: 6px 8px; border-radius: 16px;
+      background: var(--glass-dark);
+      backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 7px 9px; border-radius: 18px;
       max-width: calc(100vw - 28px); overflow-x: auto;
-      z-index: 22; box-shadow: var(--shadow-lg);
+      z-index: 22; box-shadow: var(--shadow-float);
       scrollbar-width: none;
+      animation: popInCentered 0.22s var(--spring);
     }
     #photo-reel-bar::-webkit-scrollbar { display: none; }
     .reel-thumb {
-      flex: 0 0 auto; width: 62px; height: 42px; border-radius: 9px;
+      flex: 0 0 auto; width: 66px; height: 44px; border-radius: 10px;
       overflow: hidden; border: 2px solid transparent; cursor: pointer;
-      position: relative; background: #222; transition: transform 0.14s ease, border-color 0.15s ease;
+      position: relative; background: #1c1b1a;
+      transition: transform 0.18s var(--spring), border-color 0.18s ease;
     }
     .reel-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .reel-thumb.active { border-color: #fff; transform: scale(1.06); }
+    .reel-thumb:hover { transform: translateY(-2px); }
+    .reel-thumb.active { border-color: #fff; transform: scale(1.05); }
     .reel-idx {
-      position: absolute; bottom: 2px; right: 4px;
+      position: absolute; bottom: 3px; right: 5px;
       font-size: 9px; font-weight: 800; color: #fff;
-      text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
     }
 
     /* Full HD Photo Lightbox */
     #photo-modal {
-      position: fixed; inset: 0; background: rgba(12, 14, 20, 0.88);
-      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      position: fixed; inset: 0; background: rgba(14, 14, 16, 0.88);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
       z-index: 35; display: none; align-items: center; justify-content: center;
       padding: 20px;
     }
     #photo-modal-inner {
       position: relative; max-width: 960px; width: 100%; max-height: 86vh;
-      display: flex; flex-direction: column; align-items: center; gap: 10px;
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
     }
     #photo-modal-img {
-      max-width: 100%; max-height: 76vh; border-radius: 14px;
-      box-shadow: 0 20px 60px rgba(0,0,0,0.55); object-fit: contain;
+      max-width: 100%; max-height: 76vh; border-radius: 18px;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55); object-fit: contain;
     }
-    .photo-nav-row { display: flex; gap: 10px; align-items: center; }
+    .photo-nav-row {
+      display: flex; gap: 8px; align-items: center;
+      background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.14);
+      padding: 4px 8px; border-radius: 999px;
+    }
+    .photo-nav-row .top-btn { color: #fff; }
+    .photo-nav-row .top-btn:hover { background: rgba(255,255,255,0.16); }
 
     /* OACIQ Virtual Staging Disclosure */
     #oaciq-banner {
-      position: fixed; bottom: 104px; left: 50%; transform: translateX(-50%);
-      background: rgba(27, 25, 23, 0.86); color: #FAF8F4;
-      padding: 5px 13px; border-radius: 8px; font-size: 11px; font-weight: 600;
+      position: fixed; bottom: 106px; left: 50%; transform: translateX(-50%);
+      background: var(--glass-dark); color: var(--cream);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255,255,255,0.12);
+      padding: 5px 13px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
       z-index: 21; display: none; text-align: center; max-width: 90vw;
     }
 
-    /* Phanto iOS Floating Frosted Capsule Bottom Dock (matches iOS screenshots 1:1) */
+    /* Flagship Phanto Floating Ceramic Glass Bottom Dock */
     .hud-bottom {
       position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-      display: flex; align-items: center; justify-content: center; gap: 8px; z-index: 23;
+      display: flex; align-items: center; justify-content: center; gap: 6px; z-index: 23;
       max-width: calc(100vw - 24px);
-      background: rgba(250, 248, 244, 0.88);
-      backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
-      border: 1px solid rgba(27, 25, 23, 0.08);
-      padding: 9px 16px; border-radius: 28px;
-      box-shadow: 0 12px 34px rgba(20, 18, 16, 0.14);
+      background: var(--glass);
+      backdrop-filter: blur(34px) saturate(195%); -webkit-backdrop-filter: blur(34px) saturate(195%);
+      border: 1px solid var(--stroke);
+      padding: 8px 14px; border-radius: 30px;
+      box-shadow: var(--shadow-float), var(--specular);
     }
     .dock-item {
       pointer-events: auto; cursor: pointer; position: relative;
       background: transparent; border: none;
-      color: #57534E; padding: 2px 8px;
+      color: var(--ink-soft); padding: 2px 7px;
       display: flex; flex-direction: column; align-items: center; gap: 4px;
-      min-width: 56px; transition: transform 0.12s ease, opacity 0.12s ease;
+      min-width: 58px;
+      transition: transform 0.2s var(--spring), opacity 0.16s ease;
     }
-    .dock-item:active { transform: scale(0.93); opacity: 0.85; }
+    .dock-item:hover .dock-tile { transform: translateY(-2px); background: rgba(23, 22, 20, 0.095); }
+    .dock-item:active { transform: scale(0.92); opacity: 0.88; }
     .dock-tile {
-      width: 36px; height: 36px; border-radius: 11px;
-      background: rgba(27, 25, 23, 0.06);
+      width: 38px; height: 38px; border-radius: 13px;
+      background: rgba(23, 22, 20, 0.055);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
       display: flex; align-items: center; justify-content: center;
-      color: #1B1917; transition: background 0.15s ease, color 0.15s ease;
+      color: var(--ink);
+      transition: transform 0.22s var(--spring), background 0.18s var(--spring), color 0.18s ease, box-shadow 0.2s ease;
     }
     .dock-tile svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
-    .dock-label { font-size: 10.5px; font-weight: 600; color: #57534E; letter-spacing: 0.05px; white-space: nowrap; }
-    .dock-item.active .dock-tile { background: #1B1917; color: #FAF8F4; }
-    .dock-item.active .dock-label { color: #1B1917; font-weight: 700; }
+    .dock-label { font-size: 10px; font-weight: 600; color: var(--ink-soft); letter-spacing: 0.1px; white-space: nowrap; }
+    .dock-item.active .dock-tile {
+      background: var(--ink); color: var(--cream);
+      box-shadow: 0 6px 18px rgba(23, 22, 20, 0.26);
+    }
+    .dock-item.active .dock-label { color: var(--ink); font-weight: 700; }
     .dock-badge {
-      position: absolute; top: -4px; left: 50%; transform: translateX(-50%);
-      background: rgba(27, 25, 23, 0.90); color: #FFFFFF;
-      font-size: 8.5px; font-weight: 800; letter-spacing: 0.3px;
-      padding: 1.5px 6px; border-radius: 999px;
-      border: 1px solid #FAF8F4; white-space: nowrap;
-      pointer-events: none;
+      position: absolute; top: -5px; left: 50%; transform: translateX(-50%);
+      background: var(--ink); color: #fff;
+      font-size: 8px; font-weight: 800; letter-spacing: 0.35px; font-variant-numeric: tabular-nums;
+      padding: 2px 6px; border-radius: 999px;
+      border: 1.5px solid #faf8f4; white-space: nowrap;
+      pointer-events: none; z-index: 2;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
     }
 
     /* Zoomable 2D Floorplan Modal */
     #floorplan-modal {
       position: fixed; inset: 0;
-      background: rgba(16, 18, 26, 0.64);
-      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      background: rgba(16, 16, 18, 0.68);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
       z-index: 32; display: none; align-items: center; justify-content: center;
       padding: 18px;
     }
     #floorplan-card {
-      background: var(--cream); border-radius: 18px; padding: 14px;
-      max-width: 900px; width: 100%; max-height: 90vh;
-      display: flex; flex-direction: column; gap: 10px;
-      box-shadow: 0 22px 60px rgba(0,0,0,0.32);
+      background: var(--cream); border-radius: 24px; padding: 16px;
+      max-width: 920px; width: 100%; max-height: 90vh;
+      display: flex; flex-direction: column; gap: 12px;
+      border: 1px solid var(--stroke);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.36);
     }
     .fp-viewport {
-      width: 100%; height: 70vh; overflow: hidden; border-radius: 12px;
+      width: 100%; height: 70vh; overflow: hidden; border-radius: 16px;
       background: #fff; border: 1px solid var(--stroke);
       display: flex; align-items: center; justify-content: center;
       position: relative; cursor: grab;
@@ -298,97 +439,86 @@
       pointer-events: none;
     }
 
-    /* Phanto Luxury Splash Loading Card */
+    /* Phanto Editorial Splash Loading Card */
     #loading-overlay {
-      position: fixed; inset: 0; background: #F5F2EC;
+      position: fixed; inset: 0; background: #f2efe9;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 12px; z-index: 40; padding: 28px; text-align: center;
-      transition: opacity 0.28s ease;
+      transition: opacity 0.32s var(--spring);
     }
     .loading-card {
-      background: rgba(250, 248, 244, 0.96);
-      border: 1px solid rgba(27, 25, 23, 0.08);
-      border-radius: 24px; padding: 22px 28px;
-      box-shadow: 0 14px 40px rgba(27, 25, 23, 0.08);
-      display: flex; flex-direction: column; align-items: center; gap: 11px;
-      min-width: 220px;
+      background: var(--glass-strong);
+      border: 1px solid var(--stroke);
+      border-radius: 26px; padding: 26px 32px;
+      box-shadow: var(--shadow-float), var(--specular);
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+      min-width: 236px;
     }
     .spinner {
-      width: 26px; height: 26px;
-      border: 2.2px solid rgba(27,25,23,0.10); border-top-color: #1B1917;
-      border-radius: 50%; animation: spin 0.75s linear infinite;
+      width: 24px; height: 24px;
+      border: 2px solid rgba(23,22,20,0.10); border-top-color: var(--ink);
+      border-radius: 50%; animation: spin 0.72s linear infinite;
     }
     .progress-bar-wrap {
-      width: 168px; height: 3px; background: rgba(27,25,23,0.09);
+      width: 172px; height: 3px; background: rgba(23,22,20,0.08);
       border-radius: 999px; overflow: hidden;
     }
     #progress-bar-fill {
-      width: 0%; height: 100%; background: #1B1917;
-      border-radius: 999px; transition: width 0.12s ease;
+      width: 0%; height: 100%; background: var(--ink);
+      border-radius: 999px; transition: width 0.14s ease;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
 
-    /* Phanto Add-Object 3D Staging Popover & Selection Bar */
-    #objects-popover {
-      bottom: 104px; left: 50%; transform: translateX(-50%);
-      width: min(360px, calc(100vw - 24px)); padding: 14px;
-    }
-    .obj-grid {
-      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
-    }
+    /* Add-Object 3D Staging Grid & Selection Bar */
+    .obj-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
     .obj-card {
-      cursor: pointer; border: 1px solid rgba(27,25,23,0.08);
-      background: rgba(27,25,23,0.035); border-radius: 14px;
-      padding: 10px 4px 8px; display: flex; flex-direction: column;
-      align-items: center; gap: 5px; color: #1B1917;
-      transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease;
+      cursor: pointer; border: 1px solid rgba(23,22,20,0.075);
+      background: rgba(23,22,20,0.032); border-radius: 15px;
+      padding: 11px 4px 9px; display: flex; flex-direction: column;
+      align-items: center; gap: 6px; color: var(--ink);
+      transition: transform 0.18s var(--spring), background 0.16s ease, border-color 0.16s ease, box-shadow 0.18s ease;
     }
-    .obj-card:hover { background: rgba(27,25,23,0.08); border-color: rgba(27,25,23,0.16); }
+    .obj-card:hover { background: #fff; border-color: rgba(23,22,20,0.14); transform: translateY(-2px); box-shadow: 0 6px 16px rgba(20,18,16,0.08); }
     .obj-card:active { transform: scale(0.94); }
     .obj-card svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-    .obj-card span { font-size: 10px; font-weight: 700; color: #44403C; text-align: center; line-height: 1.1; }
+    .obj-card span { font-size: 10px; font-weight: 700; color: var(--ink-soft); text-align: center; line-height: 1.1; }
     #obj-edit-bar {
-      position: fixed; bottom: 104px; left: 50%; transform: translateX(-50%);
-      background: rgba(27, 25, 23, 0.93); color: #FAF8F4;
-      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      position: fixed; bottom: 106px; left: 50%; transform: translateX(-50%);
+      background: var(--glass-dark); color: var(--cream);
+      backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255,255,255,0.14);
       padding: 6px 10px; border-radius: 999px;
       display: none; align-items: center; gap: 6px; z-index: 27;
-      box-shadow: 0 10px 28px rgba(0,0,0,0.28);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.30);
       max-width: calc(100vw - 20px);
+      animation: popInCentered 0.2s var(--spring);
     }
-    #obj-edit-name { font-size: 11.5px; font-weight: 700; padding: 0 6px; white-space: nowrap; }
+    #obj-edit-name { font-size: 11.5px; font-weight: 700; padding: 0 8px; white-space: nowrap; }
     .obj-act-btn {
       cursor: pointer; border: none; border-radius: 999px;
-      background: rgba(255,255,255,0.14); color: #FAF8F4;
-      padding: 5px 10px; font-size: 11px; font-weight: 700;
-      transition: background 0.12s ease;
+      background: rgba(255,255,255,0.14); color: var(--cream);
+      padding: 5px 11px; font-size: 11px; font-weight: 700;
+      transition: background 0.14s ease, transform 0.12s ease;
     }
     .obj-act-btn:hover { background: rgba(255,255,255,0.26); }
-    .obj-act-btn.danger { background: rgba(220, 38, 38, 0.85); }
-
-    /* Floorplan 3D Dimension Badge */
-    #fp3d-dims-pill {
-      position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
-      background: rgba(250, 248, 244, 0.94);
-      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(27,25,23,0.09); color: #1B1917;
-      padding: 6px 14px; border-radius: 999px;
-      font-size: 11.5px; font-weight: 700; letter-spacing: 0.2px;
-      box-shadow: 0 4px 14px rgba(27,25,23,0.09);
-      z-index: 22; display: none; pointer-events: none; white-space: nowrap;
-    }
+    .obj-act-btn:active { transform: scale(0.93); }
+    .obj-act-btn.danger { background: rgba(220, 38, 38, 0.88); }
 
     @media (max-width: 600px) {
-      .hud-top { height: 54px; padding: 0 10px; gap: 6px; }
+      .hud-top { top: 12px; left: 12px; right: 12px; gap: 8px; }
+      .top-brand-island { padding: 8px 12px; border-radius: 17px; max-width: 56vw; }
+      #tour-title { font-size: 13px; }
       .top-btn { padding: 5px 8px; font-size: 10.5px; }
-      .top-icon-btn { width: 32px; height: 32px; }
-      .layers-pill { top: 66px; left: 12px; padding: 8px 13px; font-size: 11.5px; }
-      .hud-right { right: 10px; top: 104px; gap: 9px; }
-      .icon-btn { width: 42px; height: 42px; }
-      .hud-bottom { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); padding: 8px 12px; gap: 4px; }
-      .dock-item { min-width: 52px; padding: 2px 5px; }
-      #mode-popover { top: 110px; left: 12px; }
-      #lighting-popover { bottom: 96px; }
+      .top-icon-btn { width: 30px; height: 30px; }
+      .layers-pill { top: 72px; left: 12px; padding: 7px 12px; font-size: 10.5px; }
+      .hud-right { right: 10px; gap: 8px; }
+      .icon-btn { width: 38px; height: 38px; }
+      .hud-bottom { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); padding: 7px 10px; gap: 2px; border-radius: 26px; }
+      .dock-item { min-width: 50px; padding: 2px 4px; }
+      .dock-tile { width: 35px; height: 35px; border-radius: 11px; }
+      #mode-popover { top: 114px; left: 12px; }
+      #lighting-popover, #objects-popover, #obj-edit-bar, #photo-reel-bar { bottom: 96px; }
+      #measure-bar, #fp3d-dims-pill { top: 72px; }
     }
   </style>
   <script type="importmap">
@@ -414,54 +544,68 @@
     </div>
   </div>
 
-  <!-- Phanto iOS Top Navigation Bar (Centris / OACIQ compliant) -->
+  <!-- Phanto Floating Spatial Top Islands (Full-Bleed 3D Viewport) -->
   <div class="hud-top">
-    <div class="top-left-group">
-      <button class="top-btn" id="btn-unit">ft / in</button>
-      <button class="top-btn" id="btn-lang">EN</button>
-    </div>
-    <div class="top-center-group">
-      <div id="tour-title">Visite 3D</div>
+    <div class="top-brand-island">
+      <div class="title-row">
+        <span class="live-dot"></span>
+        <div id="tour-title">Visite 3D</div>
+      </div>
       <div class="title-sub-row">
         <span class="subtitle-static">Photoreal 3D</span>
         <span id="tour-meta" class="meta-sub" style="display:none;"></span>
         <span id="brand-badge"></span>
       </div>
     </div>
-    <div class="top-actions">
+    <div class="top-utility-capsule">
+      <button class="top-btn" id="btn-unit">ft / in</button>
+      <span class="cap-div"></span>
+      <button class="top-btn" id="btn-lang">EN</button>
+      <span class="cap-div"></span>
+      <div class="compass-badge" title="Orientation">
+        <svg id="compass-needle" viewBox="0 0 24 24">
+          <polygon points="12 3 15.2 12 12 10.2 8.8 12" fill="#ef4444"/>
+          <polygon points="12 21 8.8 12 12 13.8 15.2 12" fill="#171614" fill-opacity="0.35"/>
+        </svg>
+      </div>
+      <span class="cap-div"></span>
       <button class="top-icon-btn" id="btn-fullscreen" title="Fullscreen">
         <svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
       </button>
     </div>
   </div>
 
-  <!-- Phanto iOS Top-Left Floating LAYERS Pill -->
-  <button class="layers-pill" id="btn-modes" title="Layers & Render Mode">
+  <!-- Phanto Floating Top-Left LAYERS Pill -->
+  <button class="layers-pill" id="btn-modes" title="Layers & 3D Floorplan">
     <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
     <span>LAYERS</span>
   </button>
 
-  <!-- Phanto iOS Right Floating Circular Tool Rail (5 exact Phanto circles) -->
+  <!-- Phanto Right Floating Spatial Mode Capsules (with slide-out hover labels) -->
   <div class="hud-right">
-    <button class="icon-btn" id="btn-dollhouse" title="3D Dollhouse">
-      <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-      <span id="lbl-dollhouse" style="display:none;">Maquette</span>
-    </button>
-    <button class="icon-btn active" id="btn-inside" title="Walkthrough">
-      <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M10 21v-6h4v6"/></svg>
-      <span id="lbl-inside" style="display:none;">Visite</span>
-    </button>
-    <button class="icon-btn" id="btn-topdown" title="3D Floorplan View">
-      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="14" y2="12"/><line x1="14" y1="3" x2="14" y2="21"/></svg>
-      <span id="lbl-topdown" style="display:none;">Vue plan</span>
-    </button>
-    <button class="icon-btn" id="btn-photos" style="display:none;" title="Listing Photos">
-      <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-      <span id="lbl-photos" style="display:none;">Photos</span>
-    </button>
-    <button class="icon-btn" id="btn-reset" title="Reset Camera">
-      <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-    </button>
+    <div class="rail-capsule">
+      <button class="icon-btn active" id="btn-inside" data-tip="360° Walkthrough">
+        <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M10 21v-6h4v6"/></svg>
+        <span id="lbl-inside" style="display:none;">Visite</span>
+      </button>
+      <button class="icon-btn" id="btn-dollhouse" data-tip="3D Dollhouse">
+        <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        <span id="lbl-dollhouse" style="display:none;">Maquette</span>
+      </button>
+      <button class="icon-btn" id="btn-topdown" data-tip="Floorplan 3D">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="14" y2="12"/><line x1="14" y1="3" x2="14" y2="21"/></svg>
+        <span id="lbl-topdown" style="display:none;">Vue plan</span>
+      </button>
+    </div>
+    <div class="rail-capsule">
+      <button class="icon-btn" id="btn-photos" style="display:none;" data-tip="Capture Photos">
+        <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span id="lbl-photos" style="display:none;">Photos</span>
+      </button>
+      <button class="icon-btn" id="btn-reset" data-tip="Reset View">
+        <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+      </button>
+    </div>
   </div>
 
   <!-- Layers / 3D Floorplan Cutaway Popover -->
@@ -2375,7 +2519,14 @@
           else enterInside(false, 0);
 
           renderer.compile(scene, camera);
-          renderer.render(scene, camera);
+          const compassEl = document.getElementById('compass-needle');
+      if (compassEl) {
+        const fwdC = new THREE.Vector3();
+        camera.getWorldDirection(fwdC);
+        const azDeg = THREE.MathUtils.radToDeg(Math.atan2(fwdC.x, -fwdC.z));
+        compassEl.style.transform = `rotate(${(-azDeg).toFixed(1)}deg)`;
+      }
+      renderer.render(scene, camera);
 
           const ov = document.getElementById('loading-overlay');
           ov.style.opacity = '0';
