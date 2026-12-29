@@ -1561,31 +1561,56 @@
 
     function buildStationPucks() {
       while (stationPucksGroup.children.length) stationPucksGroup.remove(stationPucksGroup.children[0]);
-      if (!photoNodes.length) return;
-
-      const puckRingGeo = new THREE.RingGeometry(0.12, 0.17, 32);
+      const puckRingGeo = new THREE.RingGeometry(0.14, 0.185, 36);
       puckRingGeo.rotateX(-Math.PI / 2);
-      const puckDiscGeo = new THREE.CircleGeometry(0.115, 28);
+      const puckDiscGeo = new THREE.CircleGeometry(0.135, 32);
       puckDiscGeo.rotateX(-Math.PI / 2);
 
-      photoNodes.forEach((node, idx) => {
+      // Build clean Matterport floor sweep rings inside the room (from baked virtualSweeps, or spaced interior nodes)
+      let ringSpots = [];
+      if (virtualSweeps.length > 0) {
+        ringSpots = virtualSweeps.map((sw, idx) => ({ x: sw.pos[0], z: sw.pos[2], sweepIdx: idx, stationIdx: idx }));
+      } else if (!modelBox.isEmpty()) {
+        const sz = new THREE.Vector3();
+        modelBox.getSize(sz);
+        const insetX = Math.min(0.75, sz.x * 0.28);
+        const insetZ = Math.min(0.75, sz.z * 0.28);
+        const pts = [
+          { x: modelCenter.x, z: modelCenter.z },
+          { x: modelBox.min.x + insetX, z: modelCenter.z },
+          { x: modelBox.max.x - insetX, z: modelCenter.z },
+          { x: modelCenter.x, z: modelBox.min.z + insetZ },
+          { x: modelCenter.x, z: modelBox.max.z - insetZ }
+        ];
+        // Keep only well-separated floor spots (>= 0.85m apart)
+        pts.forEach((pt) => {
+          const dup = ringSpots.some((e) => Math.hypot(e.x - pt.x, e.z - pt.z) < 0.85);
+          if (!dup) ringSpots.push({ x: pt.x, z: pt.z, sweepIdx: -1, stationIdx: ringSpots.length });
+        });
+      }
+
+      ringSpots.forEach((spot, idx) => {
         const g = new THREE.Group();
         const r = new THREE.Mesh(
           puckRingGeo,
-          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthTest: false })
+          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthTest: false })
         );
         const d = new THREE.Mesh(
           puckDiscGeo,
-          new THREE.MeshBasicMaterial({ color: 0x161822, side: THREE.DoubleSide, transparent: true, opacity: 0.24, depthTest: false })
+          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.14, depthTest: false })
         );
-        r.userData = { stationIdx: idx };
-        d.userData = { stationIdx: idx };
+        r.userData = { sweepIdx: spot.sweepIdx, stationIdx: idx, floorSpot: new THREE.Vector3(spot.x, floorY, spot.z) };
+        d.userData = { sweepIdx: spot.sweepIdx, stationIdx: idx, floorSpot: new THREE.Vector3(spot.x, floorY, spot.z) };
         g.add(d, r);
-        g.position.set(node.pos[0], floorY + 0.025, node.pos[2]);
+        g.position.set(spot.x, floorY + 0.025, spot.z);
         g.renderOrder = 950;
         stationPucksGroup.add(g);
       });
-      stationPucksGroup.visible = false;
+      stationPucksGroup.visible = (viewMode === 'inside' && !measureMode);
+      if (!photoNodes.length) {
+        buildPhoto360Dome();
+        return;
+      }
 
       // Populate Photo Reel Strip
       const reel = document.getElementById('photo-reel-bar');
@@ -1670,7 +1695,7 @@
       applyPresentationAndFurnishing();
       updateCeilingClipPlane();
       setActiveDock('btn-inside');
-      stationPucksGroup.visible = false;
+      stationPucksGroup.visible = !measureMode;
       // Disable OrbitControls in Inside mode -> true Matterport 360° First-Person head camera!
       controls.enabled = false;
       fpYawVel = 0;
@@ -2447,6 +2472,23 @@
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
 
+      // 0. Check Matterport floor sweep rings first in Inside mode
+      if (viewMode === 'inside' && !measureMode && stationPucksGroup.visible && stationPucksGroup.children.length) {
+        const pHits = raycaster.intersectObjects(stationPucksGroup.children, true);
+        if (pHits.length && pHits[0].object.userData.floorSpot) {
+          stopAutoTour();
+          const ud = pHits[0].object.userData;
+          if (ud.sweepIdx >= 0 && ud.sweepIdx < virtualSweeps.length) {
+            const sw = virtualSweeps[ud.sweepIdx];
+            activateVirtualSweep(ud.sweepIdx);
+            animateFirstPersonTo(new THREE.Vector3(sw.pos[0], sw.pos[1], sw.pos[2]), fpYaw, fpPitch, 560, 64);
+          } else {
+            glideToFloorPoint(ud.floorSpot);
+          }
+          return;
+        }
+      }
+
       // 1. Raycast visible 3D LiDAR surface
       const hit = raycastVisibleSurface(e.clientX, e.clientY);
       if (!hit) {
@@ -3020,6 +3062,7 @@
           modelRadius = Math.max(2, size.length() * 0.55);
           floorY = modelBox.min.y;
 
+          buildStationPucks();
           // Position camera & warm-compile GPU textures BEFORE hiding overlay (zero blank delay!)
           if (params.get('view') === 'dollhouse') enterDollhouse(false);
           else enterInside(false, 0);
@@ -3195,11 +3238,13 @@
       if (measureMode) {
         stopAutoTour();
         walkCursor.visible = false;
+        stationPucksGroup.visible = false;
         document.getElementById('measure-text').textContent = i18n[lang].tapFirst;
         bar.style.display = 'flex';
       } else {
         clearPendingDot();
         measureReticle.visible = false;
+        stationPucksGroup.visible = (viewMode === 'inside');
         bar.style.display = 'none';
       }
     };
