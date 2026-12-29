@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Visite Virtuelle 3D · 3D Virtual Tour</title>
+  <style>
+    :root {
+      --cream: #faf8f4;
+      --canvas-bg: #f3f0ea;
+      --ink: #161822;
+      --ink-muted: rgba(22, 24, 34, 0.58);
+      --glass: rgba(250, 248, 244, 0.90);
+      --glass-strong: rgba(250, 248, 244, 0.96);
+      --stroke: rgba(22, 24, 34, 0.11);
+      --accent: #1e6bf1;
+      --shadow-sm: 0 4px 16px rgba(15, 18, 28, 0.10);
+      --shadow-lg: 0 14px 36px rgba(15, 18, 28, 0.18);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--canvas-bg);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+      user-select: none;
+    }
+    #canvas-container { position: fixed; inset: 0; touch-action: none; }
+    #measure-labels { position: fixed; inset: 0; pointer-events: none; z-index: 15; overflow: hidden; }
+
+    /* Floating 3D Measurement Tags */
+    .measure-tag {
+      position: absolute;
+      transform: translate(-50%, -115%);
+      background: rgba(22, 24, 34, 0.92);
+      color: var(--cream);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.28);
+      border: 1px solid rgba(255,255,255,0.18);
+      letter-spacing: 0.2px;
+    }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 22; gap: 10px;
+    }
+    .pill {
+      pointer-events: auto;
+      background: var(--glass);
+      backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--stroke);
+      border-radius: 999px;
+      padding: 8px 15px;
+      box-shadow: var(--shadow-sm);
+      display: flex; align-items: center; gap: 8px;
+      font-size: 13px; font-weight: 700;
+      max-width: calc(100vw - 140px);
+    }
+    #tour-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meta-sub { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); white-space: nowrap; }
+    #brand-badge {
+      display: none; font-size: 11px; font-weight: 700; color: var(--accent);
+      border-left: 1px solid var(--stroke); padding-left: 9px; white-space: nowrap;
+    }
+    .top-actions { display: flex; gap: 7px; align-items: center; }
+    .top-btn {
+      pointer-events: auto; cursor: pointer;
+      background: var(--glass);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--stroke);
+      color: var(--ink); border-radius: 999px;
+      padding: 8px 12px; font-size: 11.5px; font-weight: 700;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+    .top-btn:hover { background: var(--glass-strong); }
+    .top-btn:active { transform: scale(0.95); }
+
+    /* Right Floating Rail — Mirrors Phanto iOS Digital Twin Rail */
+    .hud-right {
+      position: fixed; right: 14px; top: 68px;
+      display: flex; flex-direction: column; gap: 8px;
+      z-index: 22; pointer-events: none;
+    }
+    .icon-btn {
+      pointer-events: auto; cursor: pointer;
+      width: 42px; height: 42px; border-radius: 999px;
+      background: var(--glass);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--stroke);
+      color: var(--ink);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
+    }
+    .icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-btn:hover { background: var(--glass-strong); }
+    .icon-btn:active { transform: scale(0.93); }
+    .icon-btn.active { background: var(--ink); color: var(--cream); border-color: var(--ink); }
+
+    /* Popover Panels (Render Mode & Lighting) */
+    .popover {
+      position: fixed; right: 64px;
+      background: var(--glass-strong);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--stroke);
+      border-radius: 16px; padding: 12px 14px;
+      box-shadow: var(--shadow-lg);
+      z-index: 26; display: none; flex-direction: column; gap: 8px;
+      min-width: 196px;
+    }
+    #mode-popover { top: 68px; }
+    #lighting-popover { top: 118px; }
+    .pop-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; color: var(--ink-muted); }
+    .seg-row { display: flex; gap: 5px; }
+    .seg-btn {
+      flex: 1; cursor: pointer; border: 1px solid var(--stroke);
+      background: rgba(22,24,34,0.04); color: var(--ink);
+      border-radius: 9px; padding: 6px 8px; font-size: 11px; font-weight: 700;
+      transition: all 0.14s ease;
+    }
+    .seg-btn.active { background: var(--ink); color: var(--cream); border-color: var(--ink); }
+    #lighting-popover label { font-size: 11px; font-weight: 700; color: var(--ink-muted); display: flex; justify-content: space-between; margin-top: 2px; }
+    #lighting-slider { width: 100%; accent-color: var(--ink); }
+
+    /* Center Status Pills */
+    #toast-pill {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: rgba(22, 24, 34, 0.88); color: var(--cream);
+      padding: 7px 15px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; z-index: 28;
+      display: none; pointer-events: none; white-space: nowrap;
+      box-shadow: 0 6px 22px rgba(0,0,0,0.22);
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+    #measure-bar {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: rgba(22, 24, 34, 0.92); color: var(--cream);
+      padding: 7px 10px 7px 14px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; z-index: 27;
+      display: none; align-items: center; gap: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.26);
+      max-width: calc(100vw - 24px);
+    }
+    .mini-pill {
+      cursor: pointer; border: none; border-radius: 999px;
+      padding: 4px 10px; font-size: 11px; font-weight: 700;
+      background: rgba(255,255,255,0.16); color: #fff;
+    }
+    .mini-pill:hover { background: rgba(255,255,255,0.28); }
+
+    /* Real Photo Station Overlay (Matterport HD Photo Strip) */
+    #photo-reel-bar {
+      position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
+      display: none; align-items: center; gap: 8px;
+      background: rgba(22, 24, 34, 0.78);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255,255,255,0.14);
+      padding: 6px 8px; border-radius: 16px;
+      max-width: calc(100vw - 28px); overflow-x: auto;
+      z-index: 22; box-shadow: var(--shadow-lg);
+      scrollbar-width: none;
+    }
+    #photo-reel-bar::-webkit-scrollbar { display: none; }
+    .reel-thumb {
+      flex: 0 0 auto; width: 62px; height: 42px; border-radius: 9px;
+      overflow: hidden; border: 2px solid transparent; cursor: pointer;
+      position: relative; background: #222; transition: transform 0.14s ease, border-color 0.15s ease;
+    }
+    .reel-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .reel-thumb.active { border-color: #fff; transform: scale(1.06); }
+    .reel-idx {
+      position: absolute; bottom: 2px; right: 4px;
+      font-size: 9px; font-weight: 800; color: #fff;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+    }
+
+    /* Full HD Photo Lightbox (Optional crisp 1:1 station photo look) */
+    #photo-modal {
+      position: fixed; inset: 0; background: rgba(12, 14, 20, 0.88);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      z-index: 35; display: none; align-items: center; justify-content: center;
+      padding: 20px;
+    }
+    #photo-modal-inner {
+      position: relative; max-width: 960px; width: 100%; max-height: 86vh;
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+    }
+    #photo-modal-img {
+      max-width: 100%; max-height: 76vh; border-radius: 14px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.55); object-fit: contain;
+    }
+    .photo-nav-row { display: flex; gap: 10px; align-items: center; }
+
+    /* OACIQ Virtual Staging Disclosure */
+    #oaciq-banner {
+      position: fixed; bottom: 82px; left: 50%; transform: translateX(-50%);
+      background: rgba(22, 24, 34, 0.86); color: var(--cream);
+      padding: 5px 13px; border-radius: 8px; font-size: 11px; font-weight: 600;
+      z-index: 21; display: none; text-align: center; max-width: 90vw;
+    }
+
+    /* Bottom Phanto + Matterport Dock */
+    .hud-bottom {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 5px; z-index: 23;
+      max-width: calc(100vw - 18px);
+      background: var(--glass);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--stroke);
+      padding: 6px; border-radius: 999px;
+      box-shadow: var(--shadow-lg);
+      overflow-x: auto; scrollbar-width: none;
+    }
+    .hud-bottom::-webkit-scrollbar { display: none; }
+    .btn {
+      pointer-events: auto; cursor: pointer;
+      background: transparent; border: 1px solid transparent;
+      color: var(--ink); border-radius: 999px;
+      padding: 8px 13px; font-size: 12px; font-weight: 700;
+      display: inline-flex; align-items: center; gap: 6px;
+      letter-spacing: 0.1px; transition: all 0.15s ease; white-space: nowrap;
+    }
+    .btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .btn:hover { background: rgba(22, 24, 34, 0.06); }
+    .btn.active { background: var(--ink); color: var(--cream); }
+    .dock-sep { width: 1px; height: 22px; background: var(--stroke); flex-shrink: 0; margin: 0 2px; }
+
+    /* Zoomable 2D Floorplan Modal */
+    #floorplan-modal {
+      position: fixed; inset: 0;
+      background: rgba(16, 18, 26, 0.64);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      z-index: 32; display: none; align-items: center; justify-content: center;
+      padding: 18px;
+    }
+    #floorplan-card {
+      background: var(--cream); border-radius: 18px; padding: 14px;
+      max-width: 900px; width: 100%; max-height: 90vh;
+      display: flex; flex-direction: column; gap: 10px;
+      box-shadow: 0 22px 60px rgba(0,0,0,0.32);
+    }
+    .fp-viewport {
+      width: 100%; height: 70vh; overflow: hidden; border-radius: 12px;
+      background: #fff; border: 1px solid var(--stroke);
+      display: flex; align-items: center; justify-content: center;
+      position: relative; cursor: grab;
+    }
+    .fp-viewport:active { cursor: grabbing; }
+    #fp-img {
+      max-width: 100%; max-height: 100%; object-fit: contain;
+      transform-origin: center center; transition: transform 0.08s ease-out;
+      pointer-events: none;
+    }
+
+    /* Loading & Error State */
+    #loading-overlay {
+      position: fixed; inset: 0; background: var(--canvas-bg);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; z-index: 40; padding: 28px; text-align: center;
+    }
+    .spinner {
+      width: 38px; height: 38px;
+      border: 3px solid rgba(22,24,34,0.12); border-top-color: var(--ink);
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+    }
+    .progress-bar-wrap {
+      width: 180px; height: 4px; background: rgba(22,24,34,0.10);
+      border-radius: 999px; overflow: hidden;
+    }
+    #progress-bar-fill {
+      width: 0%; height: 100%; background: var(--ink);
+      border-radius: 999px; transition: width 0.15s ease;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 600px) {
+      .btn { padding: 8px 10px; font-size: 11.5px; }
+      .btn span { display: inline; }
+      .hud-top { top: 10px; left: 10px; right: 10px; }
+      .hud-right { right: 10px; top: 60px; }
+      .icon-btn { width: 38px; height: 38px; }
+      .hud-bottom { bottom: 12px; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="measure-labels"></div>
+
+  <!-- Loading Screen -->
+  <div id="loading-overlay">
+    <div class="spinner" id="loading-spinner"></div>
+    <div id="loading-text" style="font-size:14px;font-weight:700;opacity:0.86;">Chargement de la visite 3D…</div>
+    <div class="progress-bar-wrap" id="progress-wrap"><div id="progress-bar-fill"></div></div>
+    <div id="loading-progress" style="font-size:11.5px;font-weight:600;opacity:0.55;"></div>
+  </div>
+
+  <!-- Top HUD: Strictly unbranded when ?mls=unbranded (Centris / OACIQ compliant) -->
+  <div class="hud-top">
+    <div class="pill" id="title-pill">
+      <span id="tour-title">Visite 3D</span>
+      <span id="tour-meta" class="meta-sub" style="display:none;"></span>
+      <span id="brand-badge"></span>
+    </div>
+    <div class="top-actions">
+      <button class="top-btn" id="btn-unit">ft / in</button>
+      <button class="top-btn" id="btn-lang">EN</button>
+    </div>
+  </div>
+
+  <!-- Right Floating Tool Rail (Mirrors Phanto iOS App) -->
+  <div class="hud-right">
+    <button class="icon-btn" id="btn-modes" title="Render Mode">
+      <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-light" title="Lighting">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-share" title="Share / Copy Link">
+      <svg viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-fullscreen" title="Fullscreen">
+      <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-reset" title="Reset View">
+      <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+    </button>
+  </div>
+
+  <!-- Render Mode Popover -->
+  <div class="popover" id="mode-popover">
+    <div class="pop-title" id="lbl-render-mode">Mode d'affichage</div>
+    <div class="seg-row">
+      <button class="seg-btn active" data-rmode="textured" id="rm-tex">Photo 3D</button>
+      <button class="seg-btn" data-rmode="clay" id="rm-clay">Clay</button>
+      <button class="seg-btn" data-rmode="wire" id="rm-wire">Mesh</button>
+    </div>
+  </div>
+
+  <!-- Lighting Popover -->
+  <div class="popover" id="lighting-popover">
+    <div class="pop-title" id="lbl-lighting">Éclairage</div>
+    <div class="seg-row">
+      <button class="seg-btn" data-kelvin="warm">2700K</button>
+      <button class="seg-btn active" data-kelvin="neutral">4000K</button>
+      <button class="seg-btn" data-kelvin="cool">6500K</button>
+    </div>
+    <label><span id="lbl-bright">Luminosité</span><span id="val-bright">105%</span></label>
+    <input type="range" id="lighting-slider" min="65" max="175" value="105" />
+  </div>
+
+  <div id="toast-pill"></div>
+
+  <div id="measure-bar">
+    <span id="measure-text"></span>
+    <button class="mini-pill" id="btn-m-undo">Annuler</button>
+    <button class="mini-pill" id="btn-m-clear">Effacer</button>
+  </div>
+
+  <!-- Matterport-style Photo Station Strip (when real capture photos exist) -->
+  <div id="photo-reel-bar"></div>
+
+  <div id="oaciq-banner"></div>
+
+  <!-- Bottom Mode Dock -->
+  <div class="hud-bottom">
+    <button class="btn" id="btn-autoplay" style="display:none;" title="Auto-Tour">
+      <svg id="play-icon" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
+    </button>
+    <button class="btn active" id="btn-inside">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+      <span id="lbl-inside">Visite</span>
+    </button>
+    <button class="btn" id="btn-dollhouse">
+      <svg viewBox="0 0 24 24"><path d="M12 3l9 4.5v9L12 21l-9-4.5v-9L12 3z"/><path d="M12 12l9-4.5M12 12v9M12 12L3 7.5"/></svg>
+      <span id="lbl-dollhouse">Maquette</span>
+    </button>
+    <button class="btn" id="btn-topdown">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 10h18M11 10v11"/></svg>
+      <span id="lbl-topdown">Vue plan</span>
+    </button>
+    <div class="dock-sep"></div>
+    <button class="btn" id="btn-measure">
+      <svg viewBox="0 0 24 24"><path d="M21.3 8.7L8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4z"/><path d="M14.5 5.5l2 2M11.5 8.5l2 2M8.5 11.5l2 2"/></svg>
+      <span id="lbl-measure">Mesurer</span>
+    </button>
+    <button class="btn" id="btn-photos" style="display:none;">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.2"/></svg>
+      <span id="lbl-photos">Photos</span>
+    </button>
+    <button class="btn" id="btn-floorplan" style="display:none;">
+      <svg viewBox="0 0 24 24"><path d="M3 3h18v18H3z"/><path d="M9 3v18M3 12h6M15 12h6"/></svg>
+      <span id="lbl-floorplan">Plan 2D</span>
+    </button>
+  </div>
+
+  <!-- Zoomable 2D Floorplan Modal -->
+  <div id="floorplan-modal">
+    <div id="floorplan-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <strong id="fp-title" style="font-size:14px;">Plan d'étage 2D · 2D Floor Plan</strong>
+        <div style="display:flex;gap:6px;">
+          <button class="top-btn" id="btn-fp-zoom-out">−</button>
+          <button class="top-btn" id="btn-fp-zoom-in">+</button>
+          <a class="top-btn" id="btn-fp-download" download="floorplan.jpg" style="text-decoration:none;">↓</a>
+          <button class="top-btn" id="btn-close-fp">✕</button>
+        </div>
+      </div>
+      <div class="fp-viewport" id="fp-viewport">
+        <img id="fp-img" alt="2D Floor Plan" />
+      </div>
+    </div>
+  </div>
+
+  <!-- HD Station Photo Lightbox -->
+  <div id="photo-modal">
+    <div id="photo-modal-inner">
+      <img id="photo-modal-img" alt="Capture photo" />
+      <div class="photo-nav-row">
+        <button class="top-btn" id="btn-pm-prev">‹</button>
+        <span id="photo-modal-counter" style="color:#fff;font-size:12px;font-weight:700;">1 / 1</span>
+        <button class="top-btn" id="btn-pm-next">›</button>
+        <button class="top-btn" id="btn-pm-close">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+    const params = new URLSearchParams(window.location.search);
+    const isUnbrandedMLS = params.get('mls') !== 'branded';
+    let lang = (params.get('lang') || 'fr').toLowerCase() === 'en' ? 'en' : 'fr';
+    let unit = params.get('unit') === 'm' ? 'm' : 'ft';
+
+    const i18n = {
+      fr: {
+        loading: 'Chargement de la visite 3D…',
+        inside: 'Visite',
+        dollhouse: 'Maquette',
+        topdown: 'Vue plan',
+        measure: 'Mesurer',
+        photos: 'Photos',
+        floorplan: 'Plan 2D',
+        renderMode: "Mode d'affichage",
+        lighting: 'Éclairage',
+        bright: 'Luminosité',
+        undo: 'Annuler',
+        clear: 'Effacer',
+        walkHint: 'Touchez un cercle au sol pour avancer · Glissez pour regarder à 360°',
+        tapFirst: 'Touchez un premier point sur le modèle 3D',
+        tapSecond: 'Touchez un second point pour mesurer',
+        copied: 'Lien de visite copié!',
+        stagedNotice: 'Mise en scène virtuelle · Virtual staging (OACIQ)',
+        noModel: 'Ouvrez cette page avec un lien de visite publié depuis Phanto.',
+        expired: 'Cette visite virtuelle a expiré ou été archivée.',
+        rooms: 'pièces',
+        sqft: 'pi²',
+        autoTourOn: 'Visite guidée en cours…',
+        autoTourOff: 'Visite guidée en pause'
+      },
+      en: {
+        loading: 'Loading 3D Virtual Tour…',
+        inside: 'Walkthrough',
+        dollhouse: 'Dollhouse',
+        topdown: 'Floor View',
+        measure: 'Measure',
+        photos: 'Photos',
+        floorplan: '2D Plan',
+        renderMode: 'Render Mode',
+        lighting: 'Lighting',
+        bright: 'Brightness',
+        undo: 'Undo',
+        clear: 'Clear',
+        walkHint: 'Tap any floor ring to move · Drag to look 360°',
+        tapFirst: 'Tap first point on the 3D model',
+        tapSecond: 'Tap second point to measure',
+        copied: 'Tour link copied!',
+        stagedNotice: 'Mise en scène virtuelle · Virtual staging (OACIQ)',
+        noModel: 'Open this page via a published virtual tour link from Phanto.',
+        expired: 'This virtual tour has expired or been archived.',
+        rooms: 'rooms',
+        sqft: 'sq ft',
+        autoTourOn: 'Auto-tour playing…',
+        autoTourOff: 'Auto-tour paused'
+      }
+    };
+
+    let toastTimer = null;
+    function showToast(msg, ms = 3200) {
+      const el = document.getElementById('toast-pill');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.style.display = 'none'; }, ms);
+    }
+
+    function applyLanguage() {
+      const t = i18n[lang];
+      document.getElementById('loading-text').textContent = t.loading;
+      document.getElementById('lbl-inside').textContent = t.inside;
+      document.getElementById('lbl-dollhouse').textContent = t.dollhouse;
+      document.getElementById('lbl-topdown').textContent = t.topdown;
+      document.getElementById('lbl-measure').textContent = t.measure;
+      document.getElementById('lbl-photos').textContent = t.photos;
+      document.getElementById('lbl-floorplan').textContent = t.floorplan;
+      document.getElementById('lbl-render-mode').textContent = t.renderMode;
+      document.getElementById('lbl-lighting').textContent = t.lighting;
+      document.getElementById('lbl-bright').textContent = t.bright;
+      document.getElementById('btn-m-undo').textContent = t.undo;
+      document.getElementById('btn-m-clear').textContent = t.clear;
+      document.getElementById('btn-lang').textContent = lang === 'fr' ? 'EN' : 'FR';
+      document.getElementById('btn-unit').textContent = unit === 'ft' ? 'ft / in' : 'm';
+      updateAllMeasureLabels();
+      refreshMetaPill();
+    }
+
+    // Three.js Scene
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xf3f0ea);
+
+    const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.04, 250);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.085;
+    controls.rotateSpeed = 0.65;
+    controls.zoomSpeed = 0.9;
+
+    const ambient = new THREE.AmbientLight(0xffffff, 1.02);
+    scene.add(ambient);
+    const keyLight = new THREE.DirectionalLight(0xfffaf2, 0.78);
+    keyLight.position.set(10, 18, 12);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0xe8f0ff, 0.42);
+    fillLight.position.set(-10, 12, -10);
+    scene.add(fillLight);
+
+    // Matterport-style Hover Floor Ring Cursor
+    const ringGeo = new THREE.RingGeometry(0.11, 0.165, 36);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringOuter = new THREE.Mesh(
+      ringGeo,
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.94, depthTest: false })
+    );
+    const ringDot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.045, 24).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x1e6bf1, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthTest: false })
+    );
+    const walkCursor = new THREE.Group();
+    walkCursor.add(ringOuter, ringDot);
+    walkCursor.visible = false;
+    walkCursor.renderOrder = 999;
+    scene.add(walkCursor);
+
+    // Matterport-style Station Floor Pucks
+    const stationPucksGroup = new THREE.Group();
+    scene.add(stationPucksGroup);
+    let photoNodes = []; // from photos_manifest_url
+    let activeStationIdx = -1;
+    let photoReelOpen = false;
+    let autoTourPlaying = false;
+    let autoTourTimer = null;
+
+    // Model State
+    let modelRoot = null;
+    let modelBox = new THREE.Box3();
+    let modelCenter = new THREE.Vector3();
+    let modelRadius = 4;
+    let floorY = 0;
+    let viewMode = 'inside'; // 'inside' | 'dollhouse' | 'topdown'
+    let renderMode = 'textured'; // 'textured' | 'clay' | 'wire'
+    let tourCfg = null;
+    const originalMaterials = new Map();
+    const clayMaterial = new THREE.MeshStandardMaterial({
+      color: 0xeae6df, roughness: 0.84, metalness: 0.02, side: THREE.DoubleSide
+    });
+    const wireMaterial = new THREE.MeshBasicMaterial({
+      color: 0x1e6bf1, wireframe: true, transparent: true, opacity: 0.45
+    });
+
+    // Smooth Camera Glide Animation
+    let camAnim = null;
+    function animateCameraTo(targetPos, targetLook, durationMs = 650, fov = 66) {
+      camAnim = {
+        startTime: performance.now(),
+        duration: durationMs,
+        fromPos: camera.position.clone(),
+        toPos: targetPos.clone(),
+        fromTarget: controls.target.clone(),
+        toTarget: targetLook.clone(),
+        fromFov: camera.fov,
+        toFov: fov
+      };
+    }
+
+    function setActiveDock(id) {
+      ['btn-inside', 'btn-dollhouse', 'btn-topdown'].forEach(k => {
+        document.getElementById(k).classList.toggle('active', k === id);
+      });
+    }
+
+    function stopAutoTour() {
+      if (!autoTourPlaying) return;
+      autoTourPlaying = false;
+      clearTimeout(autoTourTimer);
+      document.getElementById('btn-autoplay').classList.remove('active');
+      document.getElementById('play-icon').innerHTML = '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>';
+    }
+
+    function buildStationPucks() {
+      while (stationPucksGroup.children.length) stationPucksGroup.remove(stationPucksGroup.children[0]);
+      if (!photoNodes.length) return;
+
+      const puckRingGeo = new THREE.RingGeometry(0.12, 0.17, 32);
+      puckRingGeo.rotateX(-Math.PI / 2);
+      const puckDiscGeo = new THREE.CircleGeometry(0.115, 28);
+      puckDiscGeo.rotateX(-Math.PI / 2);
+
+      photoNodes.forEach((node, idx) => {
+        const g = new THREE.Group();
+        const r = new THREE.Mesh(
+          puckRingGeo,
+          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthTest: false })
+        );
+        const d = new THREE.Mesh(
+          puckDiscGeo,
+          new THREE.MeshBasicMaterial({ color: 0x161822, side: THREE.DoubleSide, transparent: true, opacity: 0.24, depthTest: false })
+        );
+        r.userData = { stationIdx: idx };
+        d.userData = { stationIdx: idx };
+        g.add(d, r);
+        g.position.set(node.pos[0], floorY + 0.025, node.pos[2]);
+        g.renderOrder = 950;
+        stationPucksGroup.add(g);
+      });
+      stationPucksGroup.visible = (viewMode === 'inside');
+
+      // Populate Photo Reel Strip
+      const reel = document.getElementById('photo-reel-bar');
+      reel.innerHTML = '';
+      photoNodes.forEach((node, idx) => {
+        const div = document.createElement('div');
+        div.className = 'reel-thumb';
+        div.dataset.idx = String(idx);
+        div.innerHTML = `<img src="${node.url}" loading="lazy" alt="Station ${idx + 1}" /><span class="reel-idx">${idx + 1}</span>`;
+        div.onclick = () => {
+          stopAutoTour();
+          if (viewMode !== 'inside') enterInside(false, idx);
+          else jumpToStation(idx, true);
+        };
+        div.ondblclick = () => openPhotoLightbox(idx);
+        reel.appendChild(div);
+      });
+      document.getElementById('btn-photos').style.display = 'inline-flex';
+      document.getElementById('btn-autoplay').style.display = 'inline-flex';
+    }
+
+    function highlightStation(idx) {
+      activeStationIdx = idx;
+      document.querySelectorAll('.reel-thumb').forEach((el, i) => {
+        el.classList.toggle('active', i === idx);
+        if (i === idx && photoReelOpen) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      });
+      stationPucksGroup.children.forEach((g, i) => {
+        const active = i === idx;
+        g.scale.setScalar(active ? 1.18 : 1.0);
+        g.children[1].material.color.setHex(active ? 0x1e6bf1 : 0xffffff);
+      });
+    }
+
+    function jumpToStation(idx, smooth = true) {
+      if (idx < 0 || idx >= photoNodes.length) return;
+      const n = photoNodes[idx];
+      const pos = new THREE.Vector3(n.pos[0], Math.max(floorY + 1.45, n.pos[1]), n.pos[2]);
+      const fwd = new THREE.Vector3(n.forward[0], n.forward[1] * 0.25, n.forward[2]).normalize();
+      const look = pos.clone().addScaledVector(fwd, 0.16);
+      highlightStation(idx);
+      if (smooth) animateCameraTo(pos, look, 720, Math.min(74, Math.max(58, n.fov || 66)));
+      else {
+        camera.fov = Math.min(74, Math.max(58, n.fov || 66));
+        camera.updateProjectionMatrix();
+        camera.position.copy(pos);
+        controls.target.copy(look);
+        controls.update();
+      }
+    }
+
+    function enterInside(smooth = true, stationIdx = 0) {
+      viewMode = 'inside';
+      setActiveDock('btn-inside');
+      stationPucksGroup.visible = true;
+      controls.enablePan = false;
+      controls.minDistance = 0.01;
+      controls.maxDistance = 0.35;
+      controls.maxPolarAngle = Math.PI * 0.92;
+      controls.minPolarAngle = Math.PI * 0.08;
+      controls.rotateSpeed = -0.48;
+      if (photoNodes.length > 0) {
+        jumpToStation(Math.max(0, Math.min(photoNodes.length - 1, stationIdx)), smooth);
+      } else {
+        const eyeY = floorY + 1.55;
+        const pos = new THREE.Vector3(modelCenter.x, eyeY, modelCenter.z + 0.01);
+        const look = new THREE.Vector3(modelCenter.x, eyeY, modelCenter.z - 0.14);
+        if (smooth) animateCameraTo(pos, look, 700, 68);
+        else { camera.fov = 68; camera.updateProjectionMatrix(); camera.position.copy(pos); controls.target.copy(look); controls.update(); }
+      }
+      if (!measureMode) showToast(i18n[lang].walkHint, 3800);
+    }
+
+    function enterDollhouse(smooth = true) {
+      stopAutoTour();
+      viewMode = 'dollhouse';
+      walkCursor.visible = false;
+      stationPucksGroup.visible = false;
+      setActiveDock('btn-dollhouse');
+      controls.enablePan = true;
+      controls.minDistance = 0.5;
+      controls.maxDistance = Math.max(30, modelRadius * 4.5);
+      controls.maxPolarAngle = Math.PI * 0.49;
+      controls.minPolarAngle = 0.05;
+      controls.rotateSpeed = 0.65;
+      const pos = new THREE.Vector3(
+        modelCenter.x + modelRadius * 1.15,
+        modelCenter.y + modelRadius * 1.08,
+        modelCenter.z + modelRadius * 1.15
+      );
+      if (smooth) animateCameraTo(pos, modelCenter, 720, 52);
+      else { camera.fov = 52; camera.updateProjectionMatrix(); camera.position.copy(pos); controls.target.copy(modelCenter); controls.update(); }
+    }
+
+    function enterTopDown(smooth = true) {
+      stopAutoTour();
+      viewMode = 'topdown';
+      walkCursor.visible = false;
+      stationPucksGroup.visible = false;
+      setActiveDock('btn-topdown');
+      controls.enablePan = true;
+      controls.minDistance = 1.0;
+      controls.maxDistance = Math.max(35, modelRadius * 5.0);
+      controls.maxPolarAngle = Math.PI * 0.25;
+      controls.minPolarAngle = 0.01;
+      controls.rotateSpeed = 0.55;
+      const pos = new THREE.Vector3(modelCenter.x, modelBox.max.y + modelRadius * 1.85, modelCenter.z + 0.05);
+      if (smooth) animateCameraTo(pos, modelCenter, 680, 48);
+      else { camera.fov = 48; camera.updateProjectionMatrix(); camera.position.copy(pos); controls.target.copy(modelCenter); controls.update(); }
+    }
+
+    function glideToFloorPoint(hitPoint) {
+      const lookDir = new THREE.Vector3();
+      camera.getWorldDirection(lookDir);
+      lookDir.y = 0;
+      if (lookDir.lengthSq() < 1e-4) lookDir.set(0, 0, -1);
+      lookDir.normalize();
+      const eyeY = Math.max(floorY + 1.50, hitPoint.y + 1.55);
+      const destPos = new THREE.Vector3(hitPoint.x, eyeY, hitPoint.z);
+      const destLook = destPos.clone().addScaledVector(lookDir, 0.14);
+      animateCameraTo(destPos, destLook, 620, 68);
+    }
+
+    // Auto-Tour Highlight Reel
+    function scheduleNextAutoTourStep() {
+      if (!autoTourPlaying || !photoNodes.length) return;
+      autoTourTimer = setTimeout(() => {
+        if (!autoTourPlaying) return;
+        const next = (activeStationIdx + 1) % photoNodes.length;
+        jumpToStation(next, true);
+        scheduleNextAutoTourStep();
+      }, 2800);
+    }
+    document.getElementById('btn-autoplay').onclick = () => {
+      if (!photoNodes.length) return;
+      if (autoTourPlaying) {
+        stopAutoTour();
+        showToast(i18n[lang].autoTourOff, 1800);
+      } else {
+        autoTourPlaying = true;
+        document.getElementById('btn-autoplay').classList.add('active');
+        document.getElementById('play-icon').innerHTML = '<rect x="6" y="5" width="4" height="14" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" fill="currentColor" stroke="none"/>';
+        if (viewMode !== 'inside') enterInside(true, Math.max(0, activeStationIdx));
+        showToast(i18n[lang].autoTourOn, 2200);
+        scheduleNextAutoTourStep();
+      }
+    };
+
+    // Keyboard WASD / Arrow walking in Inside mode
+    const keysDown = new Set();
+    window.addEventListener('keydown', (e) => keysDown.add(e.key.toLowerCase()));
+    window.addEventListener('keyup', (e) => keysDown.delete(e.key.toLowerCase()));
+    function stepKeyboardWalk(dt) {
+      if (viewMode !== 'inside' || camAnim || !keysDown.size) return;
+      const speed = 2.6 * dt;
+      const fwd = new THREE.Vector3();
+      camera.getWorldDirection(fwd);
+      fwd.y = 0;
+      if (fwd.lengthSq() < 1e-5) return;
+      fwd.normalize();
+      const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+      const move = new THREE.Vector3();
+      if (keysDown.has('w') || keysDown.has('arrowup')) move.add(fwd);
+      if (keysDown.has('s') || keysDown.has('arrowdown')) move.sub(fwd);
+      if (keysDown.has('d') || keysDown.has('arrowright')) move.add(right);
+      if (keysDown.has('a') || keysDown.has('arrowleft')) move.sub(right);
+      if (move.lengthSq() > 0) {
+        stopAutoTour();
+        move.normalize().multiplyScalar(speed);
+        camera.position.add(move);
+        controls.target.add(move);
+      }
+    }
+
+    // Multi-Measurement 3D Ruler
+    let measureMode = false;
+    let pendingStart = null;
+    let pendingDot = null;
+    const measurements = [];
+    const measureGroup = new THREE.Group();
+    scene.add(measureGroup);
+    const labelsRoot = document.getElementById('measure-labels');
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    function formatMeters(m) {
+      if (unit === 'm') return `${m.toFixed(2)} m`;
+      const totalIn = Math.round(m * 39.3701);
+      const ft = Math.floor(totalIn / 12);
+      const inc = totalIn % 12;
+      return `${ft}' ${inc}"`;
+    }
+    function updateAllMeasureLabels() {
+      const w = window.innerWidth, h = window.innerHeight;
+      for (const m of measurements) {
+        const mid = m.a.clone().add(m.b).multiplyScalar(0.5);
+        mid.project(camera);
+        const visible = mid.z < 1.0 && mid.z > -1.0;
+        m.labelEl.style.display = visible ? 'block' : 'none';
+        if (visible) {
+          m.labelEl.textContent = formatMeters(m.a.distanceTo(m.b));
+          m.labelEl.style.left = `${(mid.x * 0.5 + 0.5) * w}px`;
+          m.labelEl.style.top = `${(-mid.y * 0.5 + 0.5) * h - 8}px`;
+        }
+      }
+    }
+    function clearPendingDot() {
+      if (pendingDot) { measureGroup.remove(pendingDot); pendingDot = null; }
+      pendingStart = null;
+    }
+    function undoLastMeasure() {
+      if (pendingStart) { clearPendingDot(); document.getElementById('measure-text').textContent = i18n[lang].tapFirst; return; }
+      const last = measurements.pop();
+      if (last) { measureGroup.remove(last.group); last.labelEl.remove(); }
+      document.getElementById('measure-text').textContent = i18n[lang].tapFirst;
+    }
+    function clearAllMeasures() {
+      clearPendingDot();
+      while (measurements.length) { const m = measurements.pop(); measureGroup.remove(m.group); m.labelEl.remove(); }
+      document.getElementById('measure-text').textContent = i18n[lang].tapFirst;
+    }
+
+    // Pointer Interaction (Floor Rings, Click-to-Walk, 3D Ruler)
+    let downX = 0, downY = 0, downTime = 0;
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      downX = e.clientX; downY = e.clientY; downTime = performance.now();
+      closePopovers();
+    });
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (!modelRoot || viewMode !== 'inside' || measureMode) { walkCursor.visible = false; return; }
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObject(modelRoot, true);
+      if (hits.length) {
+        const hit = hits[0];
+        const normal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+        if (normal.y > 0.65 && hit.point.y < floorY + 0.75) {
+          walkCursor.position.copy(hit.point).add(new THREE.Vector3(0, 0.015, 0));
+          walkCursor.visible = true;
+          return;
+        }
+      }
+      walkCursor.visible = false;
+    });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (!modelRoot) return;
+      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+      const elapsed = performance.now() - downTime;
+      if (moved > 8 || elapsed > 450) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      // 1. Check Matterport station floor pucks first in Inside mode
+      if (viewMode === 'inside' && !measureMode && stationPucksGroup.children.length) {
+        const puckHits = raycaster.intersectObjects(stationPucksGroup.children, true);
+        if (puckHits.length && typeof puckHits[0].object.userData.stationIdx === 'number') {
+          stopAutoTour();
+          jumpToStation(puckHits[0].object.userData.stationIdx, true);
+          return;
+        }
+      }
+
+      // 2. Raycast 3D LiDAR mesh
+      const hits = raycaster.intersectObject(modelRoot, true);
+      if (!hits.length) return;
+      const hit = hits[0];
+      const pt = hit.point.clone();
+
+      if (measureMode) {
+        if (!pendingStart) {
+          pendingStart = pt;
+          pendingDot = new THREE.Mesh(
+            new THREE.SphereGeometry(0.032, 16, 16),
+            new THREE.MeshBasicMaterial({ color: 0x1e6bf1, depthTest: false })
+          );
+          pendingDot.position.copy(pt);
+          pendingDot.renderOrder = 998;
+          measureGroup.add(pendingDot);
+          document.getElementById('measure-text').textContent = i18n[lang].tapSecond;
+        } else {
+          const a = pendingStart.clone(), b = pt;
+          clearPendingDot();
+          const g = new THREE.Group();
+          const dotMat = new THREE.MeshBasicMaterial({ color: 0x1e6bf1, depthTest: false });
+          const d1 = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 16), dotMat);
+          const d2 = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 16), dotMat);
+          d1.position.copy(a); d2.position.copy(b);
+          d1.renderOrder = 998; d2.renderOrder = 998;
+          const line = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints([a, b]),
+            new THREE.LineBasicMaterial({ color: 0x1e6bf1, depthTest: false })
+          );
+          line.renderOrder = 997;
+          g.add(d1, d2, line);
+          measureGroup.add(g);
+          const labelEl = document.createElement('div');
+          labelEl.className = 'measure-tag';
+          labelsRoot.appendChild(labelEl);
+          measurements.push({ a, b, group: g, labelEl });
+          document.getElementById('measure-text').textContent = formatMeters(a.distanceTo(b));
+          updateAllMeasureLabels();
+        }
+        return;
+      }
+
+      if (viewMode === 'inside') {
+        const normal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+        if (normal.y > 0.55 || pt.y < floorY + 0.85) {
+          stopAutoTour();
+          glideToFloorPoint(pt);
+        }
+      }
+    });
+
+    // Double-click in Dollhouse / Floor View dives right into that room
+    renderer.domElement.addEventListener('dblclick', (e) => {
+      if (!modelRoot || measureMode || viewMode === 'inside') return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObject(modelRoot, true);
+      if (hits.length) {
+        enterInside(false);
+        glideToFloorPoint(hits[0].point);
+      }
+    });
+
+    // Render Mode Switching (Textured / Clay / Wire)
+    function setRenderMode(mode) {
+      if (!modelRoot) return;
+      renderMode = mode;
+      document.querySelectorAll('[data-rmode]').forEach(b => b.classList.toggle('active', b.dataset.rmode === mode));
+      modelRoot.traverse((obj) => {
+        if (!obj.isMesh) return;
+        if (!originalMaterials.has(obj)) originalMaterials.set(obj, obj.material);
+        if (mode === 'clay') obj.material = clayMaterial;
+        else if (mode === 'wire') obj.material = wireMaterial;
+        else obj.material = originalMaterials.get(obj);
+      });
+    }
+
+    // Lighting Kelvin Presets
+    function setLightingKelvin(preset) {
+      document.querySelectorAll('[data-kelvin]').forEach(b => b.classList.toggle('active', b.dataset.kelvin === preset));
+      if (preset === 'warm') { keyLight.color.setHex(0xffe4c4); ambient.color.setHex(0xfff5ea); }
+      else if (preset === 'cool') { keyLight.color.setHex(0xeef6ff); ambient.color.setHex(0xf4f9ff); }
+      else { keyLight.color.setHex(0xfffaf2); ambient.color.setHex(0xffffff); }
+    }
+
+    function closePopovers() {
+      document.getElementById('mode-popover').style.display = 'none';
+      document.getElementById('lighting-popover').style.display = 'none';
+      document.getElementById('btn-modes').classList.remove('active');
+      document.getElementById('btn-light').classList.remove('active');
+    }
+
+    function refreshMetaPill() {
+      const meta = document.getElementById('tour-meta');
+      if (!tourCfg) return;
+      const parts = [];
+      if (tourCfg.area_sq_ft && tourCfg.area_sq_ft > 0) parts.push(`${Math.round(tourCfg.area_sq_ft)} ${i18n[lang].sqft}`);
+      if (tourCfg.room_count && tourCfg.room_count > 0) parts.push(`${tourCfg.room_count} ${i18n[lang].rooms}`);
+      if (parts.length) { meta.textContent = '· ' + parts.join(' · '); meta.style.display = 'inline'; }
+    }
+
+    // HD Photo Lightbox
+    let pmIndex = 0;
+    function openPhotoLightbox(idx) {
+      if (!photoNodes.length) return;
+      pmIndex = (idx + photoNodes.length) % photoNodes.length;
+      document.getElementById('photo-modal-img').src = photoNodes[pmIndex].url;
+      document.getElementById('photo-modal-counter').textContent = `${pmIndex + 1} / ${photoNodes.length}`;
+      document.getElementById('photo-modal').style.display = 'flex';
+    }
+    document.getElementById('btn-pm-prev').onclick = () => openPhotoLightbox(pmIndex - 1);
+    document.getElementById('btn-pm-next').onclick = () => openPhotoLightbox(pmIndex + 1);
+    document.getElementById('btn-pm-close').onclick = () => { document.getElementById('photo-modal').style.display = 'none'; };
+    document.getElementById('photo-modal').onclick = (e) => { if (e.target.id === 'photo-modal') document.getElementById('photo-modal').style.display = 'none'; };
+
+    // Zoomable 2D Floorplan Modal
+    let fpScale = 1, fpX = 0, fpY = 0, fpDrag = false, fpDX = 0, fpDY = 0;
+    function applyFPTransform() {
+      document.getElementById('fp-img').style.transform = `translate(${fpX}px, ${fpY}px) scale(${fpScale})`;
+    }
+    document.getElementById('btn-fp-zoom-in').onclick = () => { fpScale = Math.min(4, fpScale + 0.45); applyFPTransform(); };
+    document.getElementById('btn-fp-zoom-out').onclick = () => { fpScale = Math.max(1, fpScale - 0.45); if (fpScale === 1) { fpX = 0; fpY = 0; } applyFPTransform(); };
+    const fpVp = document.getElementById('fp-viewport');
+    fpVp.addEventListener('pointerdown', (e) => { fpDrag = true; fpDX = e.clientX - fpX; fpDY = e.clientY - fpY; });
+    window.addEventListener('pointermove', (e) => { if (!fpDrag || fpScale <= 1) return; fpX = e.clientX - fpDX; fpY = e.clientY - fpDY; applyFPTransform(); });
+    window.addEventListener('pointerup', () => { fpDrag = false; });
+    fpVp.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      fpScale = Math.max(1, Math.min(4, fpScale - e.deltaY * 0.002));
+      if (fpScale === 1) { fpX = 0; fpY = 0; }
+      applyFPTransform();
+    }, { passive: false });
+
+    // Resolve Tour Metadata from URL or Supabase
+    const SB_URL = params.get('sb') || window.PHANTO_SUPABASE_URL || 'https://ypnbhzjophfjbwmttuun.supabase.co';
+    const SB_KEY = params.get('key') || window.PHANTO_SUPABASE_ANON_KEY || 'sb_publishable_4bcIYVL3osaxY8tILMQwLg_L2BzdKZo';
+
+    async function resolveTourConfig() {
+      const directModel = params.get('model');
+      if (directModel) {
+        return {
+          title: params.get('title') || (lang === 'fr' ? 'Visite 3D' : '3D Tour'),
+          glb_url: directModel,
+          floorplan_url: params.get('floorplan') || null,
+          photos_manifest_url: params.get('photos') || null,
+          is_virtually_staged: params.get('staged') === '1',
+          brand_name: params.get('brand') || null
+        };
+      }
+      const slugMatch = window.location.pathname.match(/\/t\/([^/?#]+)/);
+      const slug = params.get('slug') || params.get('id') || (slugMatch ? slugMatch[1] : null);
+      if (slug && SB_URL && SB_KEY) {
+        const res = await fetch(
+          `${SB_URL}/rest/v1/virtual_tours?short_slug=eq.${encodeURIComponent(slug)}&select=*&limit=1`,
+          { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } }
+        );
+        if (res.ok) {
+          const rows = await res.json();
+          if (rows && rows.length) return rows[0];
+        }
+      }
+      return null;
+    }
+
+    async function loadPhotoPack(manifestUrl) {
+      if (!manifestUrl) return;
+      try {
+        const res = await fetch(manifestUrl);
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json && Array.isArray(json.nodes) && json.nodes.length) {
+          photoNodes = json.nodes;
+          buildStationPucks();
+        }
+      } catch (_) {}
+    }
+
+    function trackTourView(slug) {
+      if (!slug || !SB_URL || !SB_KEY) return;
+      fetch(`${SB_URL}/functions/v1/publish-tour`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
+        body: JSON.stringify({ action: 'track_view', slug })
+      }).catch(() => {});
+    }
+
+    async function boot() {
+      applyLanguage();
+      const cfg = await resolveTourConfig();
+      tourCfg = cfg;
+      const isLocalPreview = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      if ((!cfg || !cfg.glb_url) && (params.get('demo') === '1' || isLocalPreview)) {
+        // Local UI Preview Mode: interactive 3D sample apartment so you can inspect the full Centris UI immediately
+        tourCfg = {
+          title: '4820 Rue Saint-Denis · App 302 (UI Preview)',
+          area_sq_ft: 1185,
+          room_count: 5,
+          brand_name: 'Phanto Realty'
+        };
+        document.getElementById('tour-title').textContent = tourCfg.title;
+        refreshMetaPill();
+        const demoGroup = new THREE.Group();
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0xd8c3a5, roughness: 0.72 });
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0xf4f1eb, roughness: 0.88 });
+        const accentMat = new THREE.MeshStandardMaterial({ color: 0x3b4856, roughness: 0.55 });
+        const sofaMat = new THREE.MeshStandardMaterial({ color: 0x7c8a96, roughness: 0.85 });
+        const islandMat = new THREE.MeshStandardMaterial({ color: 0xe6e2da, roughness: 0.4 });
+        const floor = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.12, 6.4), floorMat);
+        floor.position.set(0, -0.06, 0);
+        demoGroup.add(floor);
+        const addWall = (w, h, d, x, y, z) => {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+          m.position.set(x, y, z);
+          demoGroup.add(m);
+        };
+        addWall(9.2, 2.7, 0.14, 0, 1.35, -3.2);
+        addWall(9.2, 2.7, 0.14, 0, 1.35, 3.2);
+        addWall(0.14, 2.7, 6.4, -4.6, 1.35, 0);
+        addWall(0.14, 2.7, 6.4, 4.6, 1.35, 0);
+        addWall(0.14, 2.7, 3.6, 1.1, 1.35, -1.4);
+        const sofa = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.78, 0.92), sofaMat);
+        sofa.position.set(-2.4, 0.39, -1.8);
+        demoGroup.add(sofa);
+        const table = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 0.65), accentMat);
+        table.position.set(-2.4, 0.21, -0.4);
+        demoGroup.add(table);
+        const island = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.92, 0.85), islandMat);
+        island.position.set(2.8, 0.46, 1.4);
+        demoGroup.add(island);
+        scene.add(demoGroup);
+        loadedModel = demoGroup;
+        modelBox = new THREE.Box3().setFromObject(demoGroup);
+        modelCenter = modelBox.getCenter(new THREE.Vector3());
+        modelSize = modelBox.getSize(new THREE.Vector3());
+        photoNodes = [
+          { pos: [-2.2, 1.48, 0.9], lookAt: [-2.4, 1.2, -1.8], label: 'Living Room' },
+          { pos: [-0.2, 1.48, 1.2], lookAt: [2.8, 1.1, 1.4], label: 'Open Kitchen' },
+          { pos: [2.8, 1.48, -1.5], lookAt: [2.8, 1.2, -3.0], label: 'Primary Bedroom' },
+          { pos: [-2.6, 1.48, 1.8], lookAt: [0, 1.3, 0], label: 'Entrance' }
+        ];
+        buildStationPucks();
+        setMode('dollhouse');
+        document.getElementById('loading').classList.add('hidden');
+        return;
+      }
+      if (!cfg || !cfg.glb_url) {
+        document.getElementById('loading-spinner').style.display = 'none';
+        document.getElementById('progress-wrap').style.display = 'none';
+        document.getElementById('loading-text').textContent = i18n[lang].noModel;
+        return;
+      }
+      if ((cfg.expires_at && new Date(cfg.expires_at).getTime() < Date.now()) || cfg.status === 'archived') {
+        document.getElementById('loading-spinner').style.display = 'none';
+        document.getElementById('progress-wrap').style.display = 'none';
+        document.getElementById('loading-text').textContent = i18n[lang].expired;
+        return;
+      }
+
+      document.getElementById('tour-title').textContent = cfg.title || 'Visite 3D';
+      document.title = `${cfg.title || 'Visite 3D'} · 3D Virtual Tour`;
+      refreshMetaPill();
+
+      // Centris MLS rule: NEVER show broker/agency branding when ?mls=unbranded
+      if (!isUnbrandedMLS && cfg.brand_name) {
+        const b = document.getElementById('brand-badge');
+        b.textContent = cfg.brand_name;
+        b.style.display = 'inline';
+      }
+      if (cfg.is_virtually_staged) {
+        const ob = document.getElementById('oaciq-banner');
+        ob.textContent = cfg.oaciq_disclosure_fr || i18n[lang].stagedNotice;
+        ob.style.display = 'block';
+      }
+      if (cfg.floorplan_url) {
+        document.getElementById('fp-img').src = cfg.floorplan_url;
+        document.getElementById('btn-fp-download').href = cfg.floorplan_url;
+        document.getElementById('btn-floorplan').style.display = 'inline-flex';
+      }
+
+      if (cfg.short_slug) trackTourView(cfg.short_slug);
+
+      const loader = new GLTFLoader();
+      const draco = new DRACOLoader();
+      draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+      loader.setDRACOLoader(draco);
+
+      const photoPackPromise = loadPhotoPack(cfg.photos_manifest_url);
+
+      loader.load(
+        cfg.glb_url,
+        async (gltf) => {
+          modelRoot = gltf.scene;
+          scene.add(modelRoot);
+          modelBox.setFromObject(modelRoot);
+          modelBox.getCenter(modelCenter);
+          const size = new THREE.Vector3();
+          modelBox.getSize(size);
+          modelRadius = Math.max(2, size.length() * 0.55);
+          floorY = modelBox.min.y;
+
+          await photoPackPromise;
+          if (photoNodes.length) buildStationPucks();
+
+          if (params.get('view') === 'dollhouse') enterDollhouse(false);
+          else enterInside(false, 0);
+          document.getElementById('loading-overlay').style.display = 'none';
+        },
+        (xhr) => {
+          if (xhr.total > 0) {
+            const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
+            document.getElementById('progress-bar-fill').style.width = `${pct}%`;
+            document.getElementById('loading-progress').textContent = `${pct}%`;
+          }
+        },
+        (err) => {
+          document.getElementById('loading-spinner').style.display = 'none';
+          document.getElementById('progress-wrap').style.display = 'none';
+          document.getElementById('loading-text').textContent = lang === 'fr'
+            ? 'Erreur de chargement du modèle 3D.'
+            : 'Error loading 3D model.';
+          console.error(err);
+        }
+      );
+    }
+
+    // UI Bindings
+    document.getElementById('btn-inside').onclick = () => enterInside(true, Math.max(0, activeStationIdx));
+    document.getElementById('btn-dollhouse').onclick = () => enterDollhouse(true);
+    document.getElementById('btn-topdown').onclick = () => enterTopDown(true);
+
+    document.getElementById('btn-modes').onclick = (e) => {
+      e.stopPropagation();
+      const pop = document.getElementById('mode-popover');
+      const open = pop.style.display === 'flex';
+      closePopovers();
+      if (!open) { pop.style.display = 'flex'; document.getElementById('btn-modes').classList.add('active'); }
+    };
+    document.querySelectorAll('[data-rmode]').forEach(b => {
+      b.onclick = () => setRenderMode(b.dataset.rmode);
+    });
+
+    document.getElementById('btn-light').onclick = (e) => {
+      e.stopPropagation();
+      const pop = document.getElementById('lighting-popover');
+      const open = pop.style.display === 'flex';
+      closePopovers();
+      if (!open) { pop.style.display = 'flex'; document.getElementById('btn-light').classList.add('active'); }
+    };
+    document.querySelectorAll('[data-kelvin]').forEach(b => {
+      b.onclick = () => setLightingKelvin(b.dataset.kelvin);
+    });
+    document.getElementById('lighting-slider').oninput = (e) => {
+      const v = Number(e.target.value);
+      renderer.toneMappingExposure = v / 100;
+      document.getElementById('val-bright').textContent = `${v}%`;
+    };
+
+    document.getElementById('btn-share').onclick = async () => {
+      try {
+        if (navigator.share) await navigator.share({ title: document.title, url: window.location.href });
+        else { await navigator.clipboard.writeText(window.location.href); showToast(i18n[lang].copied); }
+      } catch (_) {
+        try { await navigator.clipboard.writeText(window.location.href); showToast(i18n[lang].copied); } catch (_) {}
+      }
+    };
+    document.getElementById('btn-fullscreen').onclick = () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    };
+    document.getElementById('btn-reset').onclick = () => {
+      if (viewMode === 'inside') enterInside(true, Math.max(0, activeStationIdx));
+      else if (viewMode === 'topdown') enterTopDown(true);
+      else enterDollhouse(true);
+    };
+
+    document.getElementById('btn-photos').onclick = () => {
+      photoReelOpen = !photoReelOpen;
+      document.getElementById('btn-photos').classList.toggle('active', photoReelOpen);
+      document.getElementById('photo-reel-bar').style.display = photoReelOpen ? 'flex' : 'none';
+    };
+
+    document.getElementById('btn-measure').onclick = () => {
+      measureMode = !measureMode;
+      document.getElementById('btn-measure').classList.toggle('active', measureMode);
+      const bar = document.getElementById('measure-bar');
+      if (measureMode) {
+        stopAutoTour();
+        walkCursor.visible = false;
+        document.getElementById('measure-text').textContent = i18n[lang].tapFirst;
+        bar.style.display = 'flex';
+      } else {
+        clearPendingDot();
+        bar.style.display = 'none';
+      }
+    };
+    document.getElementById('btn-m-undo').onclick = undoLastMeasure;
+    document.getElementById('btn-m-clear').onclick = clearAllMeasures;
+
+    document.getElementById('btn-floorplan').onclick = () => {
+      fpScale = 1; fpX = 0; fpY = 0; applyFPTransform();
+      document.getElementById('floorplan-modal').style.display = 'flex';
+    };
+    document.getElementById('btn-close-fp').onclick = () => { document.getElementById('floorplan-modal').style.display = 'none'; };
+    document.getElementById('floorplan-modal').onclick = (e) => { if (e.target.id === 'floorplan-modal') document.getElementById('floorplan-modal').style.display = 'none'; };
+
+    document.getElementById('btn-lang').onclick = () => { lang = lang === 'fr' ? 'en' : 'fr'; applyLanguage(); };
+    document.getElementById('btn-unit').onclick = () => { unit = unit === 'ft' ? 'm' : 'ft'; applyLanguage(); };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+      if (camAnim) {
+        const t = Math.min(1, (now - camAnim.startTime) / camAnim.duration);
+        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, ease);
+        controls.target.lerpVectors(camAnim.fromTarget, camAnim.toTarget, ease);
+        camera.fov = THREE.MathUtils.lerp(camAnim.fromFov, camAnim.toFov, ease);
+        camera.updateProjectionMatrix();
+        if (t >= 1) camAnim = null;
+      }
+      stepKeyboardWalk(dt);
+      controls.update();
+      updateAllMeasureLabels();
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+    boot();
+  </script>
+</body>
+</html>

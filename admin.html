@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phanto Operations · Beta & Listings Admin</title>
+  <style>
+    :root {
+      --bg: #f4f2ec;
+      --card: #ffffff;
+      --ink: #161822;
+      --muted: rgba(22, 24, 34, 0.58);
+      --stroke: rgba(22, 24, 34, 0.10);
+      --accent: #1e6bf1;
+      --green: #16a34a;
+      --amber: #d97706;
+      --red: #dc2626;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh; padding: 24px;
+    }
+    .shell { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+      background: var(--card); border: 1px solid var(--stroke); border-radius: 16px; padding: 16px 20px;
+      box-shadow: 0 4px 18px rgba(15,18,28,0.05);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-dot { width: 12px; height: 12px; border-radius: 999px; background: var(--accent); }
+    .brand h1 { font-size: 17px; font-weight: 800; letter-spacing: -0.2px; }
+    .brand span { font-size: 11px; font-weight: 700; background: rgba(30,107,241,0.10); color: var(--accent); padding: 3px 8px; border-radius: 999px; }
+
+    .btn {
+      cursor: pointer; border: 1px solid var(--stroke); background: var(--card); color: var(--ink);
+      border-radius: 10px; padding: 8px 13px; font-size: 12.5px; font-weight: 700;
+      transition: all 0.14s ease; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { background: #f9f8f5; }
+    .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .btn.primary:hover { background: #262938; }
+    .btn.blue { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn.danger { color: var(--red); border-color: rgba(220,38,38,0.25); }
+    .btn.sm { padding: 5px 9px; font-size: 11.5px; border-radius: 8px; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+    .kpi {
+      background: var(--card); border: 1px solid var(--stroke); border-radius: 16px; padding: 16px 18px;
+      box-shadow: 0 4px 16px rgba(15,18,28,0.04);
+    }
+    .kpi-label { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
+    .kpi-val { font-size: 28px; font-weight: 800; margin-top: 6px; letter-spacing: -0.5px; }
+    .kpi-sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    .tab-group { display: flex; gap: 6px; background: var(--card); padding: 5px; border-radius: 12px; border: 1px solid var(--stroke); }
+    .tab-btn {
+      cursor: pointer; border: none; background: transparent; color: var(--muted);
+      padding: 8px 15px; border-radius: 8px; font-size: 13px; font-weight: 700;
+    }
+    .tab-btn.active { background: var(--ink); color: #fff; }
+    .search-input {
+      background: var(--card); border: 1px solid var(--stroke); border-radius: 10px;
+      padding: 9px 13px; font-size: 13px; min-width: 260px; color: var(--ink);
+    }
+
+    .card {
+      background: var(--card); border: 1px solid var(--stroke); border-radius: 16px;
+      overflow: hidden; box-shadow: 0 6px 20px rgba(15,18,28,0.05);
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left; font-size: 11px; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 0.5px; color: var(--muted); padding: 12px 14px;
+      border-bottom: 1px solid var(--stroke); background: #faf9f6; white-space: nowrap;
+    }
+    td { padding: 12px 14px; border-bottom: 1px solid var(--stroke); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(22,24,34,0.015); }
+
+    .badge {
+      display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; white-space: nowrap;
+    }
+    .badge.green { background: rgba(22,163,74,0.12); color: var(--green); }
+    .badge.amber { background: rgba(217,119,6,0.12); color: var(--amber); }
+    .badge.red { background: rgba(220,38,38,0.12); color: var(--red); }
+    .badge.blue { background: rgba(30,107,241,0.12); color: var(--accent); }
+
+    .inline-input {
+      border: 1px solid var(--stroke); border-radius: 7px; padding: 4px 7px;
+      font-size: 12px; font-weight: 600; color: var(--ink); background: #faf9f6;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+
+    /* Auth Gate */
+    #auth-gate {
+      max-width: 420px; margin: 90px auto; background: var(--card);
+      border: 1px solid var(--stroke); border-radius: 18px; padding: 28px;
+      box-shadow: 0 18px 48px rgba(15,18,28,0.10); display: flex; flex-direction: column; gap: 14px;
+    }
+    #auth-gate input {
+      width: 100%; border: 1px solid var(--stroke); border-radius: 10px;
+      padding: 11px 13px; font-size: 14px;
+    }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: #fff;
+      padding: 10px 16px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+      display: none; z-index: 50; box-shadow: 0 10px 28px rgba(0,0,0,0.22);
+    }
+
+    /* Modal */
+    #invite-modal {
+      position: fixed; inset: 0; background: rgba(16,18,26,0.55);
+      display: none; align-items: center; justify-content: center; z-index: 40; padding: 16px;
+    }
+    .modal-box {
+      background: var(--card); border-radius: 16px; padding: 22px; width: 100%; max-width: 430px;
+      display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 56px rgba(0,0,0,0.28);
+    }
+    .modal-box label { font-size: 11.5px; font-weight: 700; color: var(--muted); display: block; margin-bottom: 4px; }
+    .modal-box input, .modal-box select {
+      width: 100%; border: 1px solid var(--stroke); border-radius: 9px; padding: 9px 11px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div id="auth-gate">
+    <div class="brand"><div class="brand-dot"></div><h1>Phanto Operations</h1><span>ADMIN</span></div>
+    <p style="font-size:13px;color:var(--muted);line-height:1.45;">
+      Sign in with your Phanto Admin Key to view beta agents, emails, subscription end dates, and manage all online Centris / MLS 3D listings.
+    </p>
+    <input type="password" id="admin-key-input" placeholder="Enter Admin Secret Key…" />
+    <button class="btn primary" id="btn-login" style="justify-content:center;padding:11px;">Sign In to Dashboard</button>
+    <div id="auth-error" style="color:var(--red);font-size:12px;font-weight:600;display:none;"></div>
+  </div>
+
+  <div class="shell" id="dashboard" style="display:none;">
+    <div class="header">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <h1>Phanto Operations</h1>
+        <span>BETA · 5 LISTINGS / AGENT</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn blue" id="btn-open-invite">+ Add / Update Beta Agent</button>
+        <button class="btn" id="btn-refresh">↻ Refresh</button>
+        <button class="btn" id="btn-logout">Sign Out</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">Beta Agents</div>
+        <div class="kpi-val" id="kpi-agents">0</div>
+        <div class="kpi-sub">Tracked accounts with email & quota</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Active Online Listings</div>
+        <div class="kpi-val" id="kpi-active">0</div>
+        <div class="kpi-sub" id="kpi-total-sub">0 total published</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Total Buyer Views</div>
+        <div class="kpi-val" id="kpi-views">0</div>
+        <div class="kpi-sub">Across all Centris / MLS tours</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Expiring in 14 Days</div>
+        <div class="kpi-val" id="kpi-expiring">0</div>
+        <div class="kpi-sub">Subscriptions or tours needing renewal</div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <div class="tab-group">
+        <button class="tab-btn active" id="tab-agents">Agents & Subscriptions</button>
+        <button class="tab-btn" id="tab-listings">Online Listings (Centris / MLS)</button>
+      </div>
+      <input type="search" class="search-input" id="search-box" placeholder="Search email, name, listing title, slug…" />
+    </div>
+
+    <div class="card" id="panel-agents">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Agent Email & Name</th>
+              <th>Plan</th>
+              <th>Active Listings</th>
+              <th>Max Quota</th>
+              <th>Subscription Ends</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="agents-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" id="panel-listings" style="display:none;">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Listing Title</th>
+              <th>Agent Email</th>
+              <th>Centris / MLS Links</th>
+              <th>Stats</th>
+              <th>Expires</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="listings-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add/Edit Beta Agent Modal -->
+  <div id="invite-modal">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:15px;">Add / Update Beta Agent</strong>
+        <button class="btn sm" id="btn-close-invite">✕</button>
+      </div>
+      <div>
+        <label>Agent Email *</label>
+        <input type="email" id="inv-email" placeholder="broker@agency.ca" />
+      </div>
+      <div>
+        <label>Full Name / Agency</label>
+        <input type="text" id="inv-name" placeholder="Marc Tremblay · RE/MAX" />
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label>Max Active Listings</label>
+          <input type="number" id="inv-quota" value="5" min="0" max="500" />
+        </div>
+        <div>
+          <label>Plan</label>
+          <select id="inv-plan">
+            <option value="beta">Beta</option>
+            <option value="pro">Pro</option>
+            <option value="suspended">Suspended</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label>Subscription End Date</label>
+        <input type="date" id="inv-end" />
+      </div>
+      <button class="btn primary" id="btn-save-invite" style="justify-content:center;padding:10px;margin-top:4px;">Save Agent Account</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const SB_URL = 'https://ypnbhzjophfjbwmttuun.supabase.co';
+    const SB_KEY = 'sb_publishable_4bcIYVL3osaxY8tILMQwLg_L2BzdKZo';
+    let adminKey = sessionStorage.getItem('phanto_admin_key') || '';
+    let state = { agents: [], tours: [] };
+    let activeTab = 'agents';
+
+    function toast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => t.style.display = 'none', 2800);
+    }
+
+    async function api(action, payload = {}) {
+      const res = await fetch(`${SB_URL}/functions/v1/admin-api`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SB_KEY,
+          Authorization: `Bearer ${SB_KEY}`,
+          'x-admin-key': adminKey
+        },
+        body: JSON.stringify({ action, ...payload })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+      return json;
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return '—';
+      return new Date(iso).toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric' });
+    }
+    function daysUntil(iso) {
+      if (!iso) return null;
+      return Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000);
+    }
+
+    async function loadDashboard() {
+      const data = await api('overview');
+      state = data;
+      renderKPIs();
+      renderAgents();
+      renderListings();
+    }
+
+    function renderKPIs() {
+      const now = Date.now();
+      const activeTours = state.tours.filter(t => t.status !== 'archived' && (!t.expires_at || new Date(t.expires_at).getTime() > now));
+      const totalViews = state.tours.reduce((s, t) => s + (Number(t.view_count) || 0), 0);
+      const expiringSoon = state.agents.filter(a => {
+        const d = daysUntil(a.subscription_ends_at);
+        return d !== null && d >= 0 && d <= 14;
+      }).length;
+      document.getElementById('kpi-agents').textContent = state.agents.length;
+      document.getElementById('kpi-active').textContent = activeTours.length;
+      document.getElementById('kpi-total-sub').textContent = `${state.tours.length} total published`;
+      document.getElementById('kpi-views').textContent = totalViews.toLocaleString();
+      document.getElementById('kpi-expiring').textContent = expiringSoon;
+    }
+
+    function renderAgents() {
+      const q = document.getElementById('search-box').value.trim().toLowerCase();
+      const tbody = document.getElementById('agents-tbody');
+      const rows = state.agents.filter(a =>
+        !q ||
+        (a.email || '').toLowerCase().includes(q) ||
+        (a.full_name || '').toLowerCase().includes(q) ||
+        (a.agent_id || '').toLowerCase().includes(q)
+      );
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:28px;">No agents found.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(a => {
+        const d = daysUntil(a.subscription_ends_at);
+        const subBadge = d === null ? '<span class="badge blue">No expiry</span>'
+          : d < 0 ? `<span class="badge red">Expired (${Math.abs(d)}d ago)</span>`
+          : d <= 14 ? `<span class="badge amber">${d}d left · ${fmtDate(a.subscription_ends_at)}</span>`
+          : `<span class="badge green">${d}d left · ${fmtDate(a.subscription_ends_at)}</span>`;
+        const used = a.active_listings_count || 0;
+        const maxQ = a.max_listings ?? 5;
+        const quotaBadge = used >= maxQ ? 'red' : used > 0 ? 'blue' : 'green';
+        const suspBadge = a.is_suspended
+          ? '<span class="badge red" style="margin-left:6px;">SUSPENDED</span>'
+          : a.is_suspicious
+            ? `<span class="badge red" style="margin-left:6px;" title="${(a.suspicious_reason || '').replace(/"/g, '&quot;')}">SUSPICIOUS (${a.suspicious_count || 1})</span>`
+            : '';
+        return `
+          <tr>
+            <td>
+              <div style="font-weight:700;">${a.email || '(no email)'}${suspBadge}</div>
+              <div style="font-size:11.5px;color:var(--muted);">${a.full_name || ''} <span class="mono">${a.agent_id || ''}</span></div>
+              ${a.is_suspicious && a.suspicious_reason ? `<div style="font-size:11px;color:var(--red);margin-top:2px;">⚠ ${a.suspicious_reason}</div>` : ''}
+            </td>
+            <td>
+              <select class="inline-input" data-plan="${a.agent_id}">
+                <option value="beta" ${a.plan === 'beta' ? 'selected' : ''}>Beta</option>
+                <option value="pro" ${a.plan === 'pro' ? 'selected' : ''}>Pro</option>
+                <option value="suspended" ${a.plan === 'suspended' ? 'selected' : ''}>Suspended</option>
+              </select>
+            </td>
+            <td><span class="badge ${quotaBadge}">${used} / ${maxQ} active</span></td>
+            <td>
+              <input type="number" class="inline-input" style="width:66px;" min="0" max="500" value="${maxQ}" data-quota="${a.agent_id}" />
+            </td>
+            <td>${subBadge}</td>
+            <td style="white-space:nowrap;">
+              <button class="btn sm primary" onclick="saveAgentRow('${a.agent_id}', '${(a.email || '').replace(/'/g, '')}')">Save</button>
+              <button class="btn sm" onclick="extendAgent('${a.agent_id}', '${(a.email || '').replace(/'/g, '')}', 30)">+30d</button>
+              <button class="btn sm" onclick="extendAgent('${a.agent_id}', '${(a.email || '').replace(/'/g, '')}', 90)">+90d</button>
+              ${a.is_suspicious ? `<button class="btn sm danger" onclick="clearSuspicious('${a.agent_id}')">Clear Flag</button>` : ''}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderListings() {
+      const q = document.getElementById('search-box').value.trim().toLowerCase();
+      const tbody = document.getElementById('listings-tbody');
+      const origin = window.location.origin;
+      const rows = state.tours.filter(t =>
+        !q ||
+        (t.title || '').toLowerCase().includes(q) ||
+        (t.short_slug || '').toLowerCase().includes(q) ||
+        (t.agent_email || '').toLowerCase().includes(q) ||
+        (t.agent_id || '').toLowerCase().includes(q)
+      );
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:28px;">No published listings yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(t => {
+        const unbranded = `${origin}/t/${t.short_slug}?mls=unbranded`;
+        const branded = `${origin}/t/${t.short_slug}?mls=branded`;
+        const d = daysUntil(t.expires_at);
+        const expBadge = t.status === 'archived'
+          ? '<span class="badge red">Archived</span>'
+          : d !== null && d < 0 ? '<span class="badge red">Expired</span>'
+          : `<span class="badge green">${d ?? 90}d · ${fmtDate(t.expires_at)}</span>`;
+        return `
+          <tr>
+            <td>
+              <input class="inline-input" style="width:190px;" value="${(t.title || '').replace(/"/g, '&quot;')}" data-title="${t.id}" />
+              <div class="mono" style="color:var(--muted);margin-top:3px;">/t/${t.short_slug}</div>
+            </td>
+            <td>
+              <div style="font-weight:600;">${t.agent_email || '(unknown)'}</div>
+              <div class="mono" style="color:var(--muted);">${t.agent_id || ''}</div>
+            </td>
+            <td style="white-space:nowrap;">
+              <a class="btn sm blue" href="${unbranded}" target="_blank">Open Centris</a>
+              <button class="btn sm" onclick="copyText('${unbranded}')">Copy MLS</button>
+              <button class="btn sm" onclick="copyText('${branded}')">Branded</button>
+            </td>
+            <td>
+              <div style="font-weight:700;">${Number(t.view_count || 0)} views</div>
+              <div style="font-size:11.5px;color:var(--muted);">${t.area_sq_ft ? Math.round(t.area_sq_ft) + ' sq ft' : '—'} · ${t.room_count || '—'} rooms</div>
+            </td>
+            <td>${expBadge}</td>
+            <td style="white-space:nowrap;">
+              <button class="btn sm primary" onclick="saveTourTitle('${t.id}')">Save</button>
+              <button class="btn sm" onclick="extendTour('${t.id}', 30)">+30d</button>
+              ${t.status === 'archived'
+                ? `<button class="btn sm blue" onclick="restoreTour('${t.id}')">Restore</button>`
+                : `<button class="btn sm danger" onclick="deleteTour('${t.id}')">Archive</button>`}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    window.copyText = async (txt) => {
+      await navigator.clipboard.writeText(txt);
+      toast('Copied link to clipboard');
+    };
+    window.saveAgentRow = async (agentId, email) => {
+      const maxListings = Number(document.querySelector(`[data-quota="${agentId}"]`).value);
+      const plan = document.querySelector(`[data-plan="${agentId}"]`).value;
+      await api('upsert_agent', { agent_id: agentId, email, max_listings: maxListings, plan });
+      toast(`Saved ${email || agentId} (max ${maxListings} listings)`);
+      await loadDashboard();
+    };
+    window.extendAgent = async (agentId, email, days) => {
+      await api('extend_agent', { agent_id: agentId, email, days });
+      toast(`Extended subscription by +${days} days`);
+      await loadDashboard();
+    };
+    window.clearSuspicious = async (agentId) => {
+      await api('clear_suspicious', { agent_id: agentId });
+      toast('Suspicious flag cleared');
+      await loadDashboard();
+    };
+    window.saveTourTitle = async (id) => {
+      const title = document.querySelector(`[data-title="${id}"]`).value.trim();
+      await api('update_tour', { id, title });
+      toast('Updated listing title');
+      await loadDashboard();
+    };
+    window.extendTour = async (id, days) => {
+      await api('extend_tour', { id, days });
+      toast(`Extended listing by +${days} days`);
+      await loadDashboard();
+    };
+    window.deleteTour = async (id) => {
+      if (!confirm('Archive this listing? Their work is preserved and 1 active slot is freed immediately.')) return;
+      await api('delete_tour', { id });
+      toast('Listing archived (data kept) — agent slot freed');
+      await loadDashboard();
+    };
+    window.restoreTour = async (id) => {
+      await api('restore_tour', { id });
+      toast('Listing restored online');
+      await loadDashboard();
+    };
+
+    // Tabs & Search
+    document.getElementById('tab-agents').onclick = () => {
+      activeTab = 'agents';
+      document.getElementById('tab-agents').classList.add('active');
+      document.getElementById('tab-listings').classList.remove('active');
+      document.getElementById('panel-agents').style.display = 'block';
+      document.getElementById('panel-listings').style.display = 'none';
+    };
+    document.getElementById('tab-listings').onclick = () => {
+      activeTab = 'listings';
+      document.getElementById('tab-listings').classList.add('active');
+      document.getElementById('tab-agents').classList.remove('active');
+      document.getElementById('panel-listings').style.display = 'block';
+      document.getElementById('panel-agents').style.display = 'none';
+    };
+    document.getElementById('search-box').oninput = () => { renderAgents(); renderListings(); };
+    document.getElementById('btn-refresh').onclick = () => loadDashboard().then(() => toast('Refreshed'));
+
+    // Invite Modal
+    document.getElementById('btn-open-invite').onclick = () => {
+      const d = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
+      document.getElementById('inv-end').value = d;
+      document.getElementById('invite-modal').style.display = 'flex';
+    };
+    document.getElementById('btn-close-invite').onclick = () => { document.getElementById('invite-modal').style.display = 'none'; };
+    document.getElementById('btn-save-invite').onclick = async () => {
+      const email = document.getElementById('inv-email').value.trim().toLowerCase();
+      if (!email) return toast('Email is required');
+      const full_name = document.getElementById('inv-name').value.trim();
+      const max_listings = Number(document.getElementById('inv-quota').value) || 5;
+      const plan = document.getElementById('inv-plan').value;
+      const endVal = document.getElementById('inv-end').value;
+      const subscription_ends_at = endVal ? new Date(endVal + 'T23:59:59Z').toISOString() : null;
+      await api('upsert_agent', { agent_id: email, email, full_name, max_listings, plan, subscription_ends_at });
+      document.getElementById('invite-modal').style.display = 'none';
+      toast(`Saved beta agent ${email}`);
+      await loadDashboard();
+    };
+
+    // Auth
+    async function tryLogin(key) {
+      adminKey = key;
+      document.getElementById('auth-error').style.display = 'none';
+      try {
+        await loadDashboard();
+        sessionStorage.setItem('phanto_admin_key', key);
+        document.getElementById('auth-gate').style.display = 'none';
+        document.getElementById('dashboard').style.display = 'flex';
+      } catch (err) {
+        document.getElementById('auth-error').textContent = err.message || 'Invalid Admin Key';
+        document.getElementById('auth-error').style.display = 'block';
+      }
+    }
+    document.getElementById('btn-login').onclick = () => tryLogin(document.getElementById('admin-key-input').value.trim());
+    document.getElementById('admin-key-input').onkeydown = (e) => { if (e.key === 'Enter') document.getElementById('btn-login').click(); };
+    document.getElementById('btn-logout').onclick = () => {
+      sessionStorage.removeItem('phanto_admin_key');
+      adminKey = '';
+      document.getElementById('dashboard').style.display = 'none';
+      document.getElementById('auth-gate').style.display = 'flex';
+    };
+
+    const isDemoUI = new URLSearchParams(window.location.search).get('demo') === '1'
+      && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    if (isDemoUI) {
+      const inDays = (n) => new Date(Date.now() + n * 86400000).toISOString();
+      state = {
+        agents: [
+          { agent_id: 'usr_demo_01', email: 'marc.tremblay@remax.ca', full_name: 'Marc Tremblay · RE/MAX', plan: 'beta', max_listings: 5, active_listings_count: 3, subscription_ends_at: inDays(68), is_suspicious: false },
+          { agent_id: 'usr_demo_02', email: 'sophie.roy@sutton.ca', full_name: 'Sophie Roy · Sutton', plan: 'beta', max_listings: 5, active_listings_count: 5, subscription_ends_at: inDays(9), is_suspicious: true, suspicious_count: 2, suspicious_reason: 'Concurrent session (2/3) on iPhone 16 Pro and iPad Air' },
+          { agent_id: 'usr_demo_03', email: 'karim.b@royallepage.ca', full_name: 'Karim B. · Royal LePage', plan: 'suspended', max_listings: 5, active_listings_count: 1, subscription_ends_at: inDays(45), is_suspicious: true, is_suspended: true, suspicious_count: 3, suspicious_reason: 'Auto-suspended after 3/3 concurrent multi-device violations' }
+        ],
+        tours: [
+          { id: 't1', title: '4820 Rue Saint-Denis · App 302', short_slug: 'stdenis302', agent_email: 'marc.tremblay@remax.ca', agent_id: 'usr_demo_01', view_count: 184, area_sq_ft: 1185, room_count: 5, status: 'active', expires_at: inDays(82) },
+          { id: 't2', title: '1240 Av. des Pins Ouest', short_slug: 'pins1240', agent_email: 'sophie.roy@sutton.ca', agent_id: 'usr_demo_02', view_count: 96, area_sq_ft: 1640, room_count: 7, status: 'active', expires_at: inDays(74) }
+        ]
+      };
+      document.getElementById('auth-gate').style.display = 'none';
+      document.getElementById('dashboard').style.display = 'flex';
+      renderKPIs(); renderAgents(); renderListings();
+      toast('UI Preview Mode (local demo data)');
+    } else if (adminKey) {
+      tryLogin(adminKey);
+    }
+  </script>
+</body>
+</html>
