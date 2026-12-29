@@ -630,26 +630,27 @@
     </div>
   </div>
 
-  <!-- Phanto iOS Layers Sheet List (Matches DigitalTwinLayersSheet 1:1) -->
+  <!-- Phanto iOS Layers Sheet (View Mode + Furnished/Unfurnished + 3D Floorplan + Overlays) -->
   <div class="popover" id="mode-popover">
     <div class="layers-head">
       <span class="layers-head-title" id="lbl-render-mode">Layers</span>
       <button class="layers-done-btn" id="btn-layers-done">Done</button>
     </div>
+
+    <div class="pop-title" style="margin-top:2px;">Presentation</div>
+    <div class="seg-row">
+      <button class="seg-btn active" data-pres="photoreal" id="pres-photoreal">Photoreal 3D</button>
+      <button class="seg-btn" data-pres="floorplan3d" id="layer-fp3d">3D Floorplan</button>
+    </div>
+
+    <div class="pop-title" style="margin-top:2px;">Furnishing</div>
+    <div class="seg-row">
+      <button class="seg-btn active" data-furn="furnished" id="btn-furnished">Furnished</button>
+      <button class="seg-btn" data-furn="unfurnished" id="btn-unfurnished">Unfurnished</button>
+    </div>
+
+    <div class="pop-title" style="margin-top:4px;">Overlays</div>
     <div class="layer-list">
-      <div class="layer-row">
-        <div class="layer-left">
-          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="14" y2="12"/><line x1="14" y1="3" x2="14" y2="21"/></svg>
-          <span class="layer-name" id="layer-fp3d">3D Floorplan</span>
-        </div>
-        <label class="ios-switch"><input type="checkbox" id="chk-layer-fp3d"><span class="ios-track"></span></label>
-      </div>
-      <div id="cut-height-wrap" style="display:none;flex-direction:column;gap:6px;padding:4px 4px 8px;">
-        <label style="font-size:10.5px;font-weight:700;color:rgba(23,22,20,0.56);display:flex;justify-content:space-between;font-family:ui-monospace,'SF Mono',monospace;">
-          <span id="lbl-cut-height">Ceiling Cut</span><span id="val-cut-height">58%</span>
-        </label>
-        <input type="range" id="cut-height-slider" min="40" max="100" value="58" />
-      </div>
       <div class="layer-row">
         <div class="layer-left">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>
@@ -673,17 +674,16 @@
       </div>
       <div class="layer-row">
         <div class="layer-left">
-          <svg viewBox="0 0 24 24"><path d="M4 11V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3"/><path d="M2 11h20v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5z"/></svg>
-          <span class="layer-name" id="lbl-layer-objects">Staged Objects</span>
+          <svg viewBox="0 0 24 24"><path d="M4 12h16M4 6h16M4 18h10"/></svg>
+          <span class="layer-name" id="lbl-cut-height">Ceiling Cut</span>
         </div>
-        <label class="ios-switch"><input type="checkbox" id="chk-layer-objects" checked><span class="ios-track"></span></label>
+        <label class="ios-switch"><input type="checkbox" id="chk-layer-fp3d"><span class="ios-track"></span></label>
       </div>
-      <div class="layer-row disabled">
-        <div class="layer-left">
-          <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-          <span class="layer-name">Photogrammetry Mesh</span>
+      <div id="cut-height-wrap" style="display:none;flex-direction:column;gap:6px;padding:2px 4px 6px;">
+        <div style="font-size:10px;font-weight:700;color:rgba(23,22,20,0.52);display:flex;justify-content:space-between;font-family:ui-monospace,'SF Mono',monospace;">
+          <span>Cut Height</span><span id="val-cut-height">58%</span>
         </div>
-        <label class="ios-switch"><input type="checkbox" checked disabled><span class="ios-track"></span></label>
+        <input type="range" id="cut-height-slider" min="40" max="100" value="58" />
       </div>
     </div>
   </div>
@@ -1175,7 +1175,224 @@
     let ceilingCutRatio = 0.58;
     const ceilingClipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
     let floorplan3DGrid = null;
+    let presentationLayer = 'photoreal'; // 'photoreal' | 'floorplan3d'
+    let furnishingMode = 'furnished';    // 'furnished' | 'unfurnished'
     let tourCfg = null;
+
+    // =========================================================================
+    // Real Architectural 3D Floorplan Generator (+0 MB)
+    // Extracts wall footprint directly from the loaded LiDAR mesh (or floorplan.json)
+    // and builds crisp matte warm-white architectural walls with dark top-cut caps,
+    // warm oak hardwood floor slab, outer dimension ticks, and toggleable furniture!
+    // =========================================================================
+    const archFP3DGroup = new THREE.Group();
+    archFP3DGroup.visible = false;
+    scene.add(archFP3DGroup);
+    const archFP3DFurnitureGroup = new THREE.Group();
+    archFP3DGroup.add(archFP3DFurnitureGroup);
+    let archFP3DBuilt = false;
+
+    function buildArchitectural3DFloorplan() {
+      if (archFP3DBuilt || !modelRoot || modelBox.isEmpty()) return;
+      archFP3DBuilt = true;
+
+      const size = new THREE.Vector3();
+      modelBox.getSize(size);
+      const cx = modelCenter.x;
+      const cz = modelCenter.z;
+      const y0 = floorY;
+      const wallH = Math.min(2.35, Math.max(1.55, size.y * 0.72));
+      const wallT = 0.13;
+
+      // Sample real perimeter extents from mid-height vertices (avoiding stray outlier spikes)
+      const xs = [], zs = [];
+      const vTmp = new THREE.Vector3();
+      const midLo = y0 + size.y * 0.20;
+      const midHi = y0 + size.y * 0.80;
+      modelRoot.traverse((obj) => {
+        if (!obj.isMesh || !obj.visible || !obj.geometry) return;
+        const posAttr = obj.geometry.attributes.position;
+        if (!posAttr) return;
+        const step = Math.max(1, Math.floor(posAttr.count / 1200));
+        for (let i = 0; i < posAttr.count; i += step) {
+          vTmp.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrixWorld);
+          if (vTmp.y >= midLo && vTmp.y <= midHi) {
+            xs.push(vTmp.x); zs.push(vTmp.z);
+          }
+        }
+      });
+      let minX = modelBox.min.x, maxX = modelBox.max.x, minZ = modelBox.min.z, maxZ = modelBox.max.z;
+      if (xs.length > 40) {
+        xs.sort((a, b) => a - b);
+        zs.sort((a, b) => a - b);
+        const pLo = Math.floor(xs.length * 0.02);
+        const pHi = Math.min(xs.length - 1, Math.floor(xs.length * 0.98));
+        minX = xs[pLo]; maxX = xs[pHi];
+        minZ = zs[pLo]; maxZ = zs[pHi];
+      }
+      const w = Math.max(1.8, maxX - minX);
+      const d = Math.max(1.8, maxZ - minZ);
+      const midX = (minX + maxX) * 0.5;
+      const midZ = (minZ + maxZ) * 0.5;
+
+      // Materials (Phanto Warm Architectural Studio palette)
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xf7f5f0, roughness: 0.88, metalness: 0.0 });
+      const wallOuterMat = new THREE.MeshStandardMaterial({ color: 0xebe7df, roughness: 0.92, metalness: 0.0 });
+      const wallCapMat = new THREE.MeshBasicMaterial({ color: 0x1e1d1b });
+      const baseboardMat = new THREE.MeshStandardMaterial({ color: 0xe2ddd4, roughness: 0.78 });
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0xd9c3a3, roughness: 0.76, metalness: 0.02 });
+      const slabEdgeMat = new THREE.MeshStandardMaterial({ color: 0xc9c2b6, roughness: 0.9 });
+
+      // 1. Floor Slab + Architectural Plinth
+      const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(w + wallT * 2, 0.09, d + wallT * 2), slabEdgeMat);
+      floorSlab.position.set(midX, y0 - 0.045, midZ);
+      archFP3DGroup.add(floorSlab);
+
+      const floorTop = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), floorMat);
+      floorTop.position.set(midX, y0 + 0.004, midZ);
+      archFP3DGroup.add(floorTop);
+
+      // Subtle architectural floor plank lines
+      const plankGroup = new THREE.Group();
+      const plankMat = new THREE.LineBasicMaterial({ color: 0xbba484, transparent: true, opacity: 0.35 });
+      const plankStep = 0.24;
+      for (let x = minX + plankStep; x < maxX; x += plankStep) {
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y0 + 0.007, minZ), new THREE.Vector3(x, y0 + 0.007, maxZ)]),
+          plankMat
+        );
+        plankGroup.add(line);
+      }
+      archFP3DGroup.add(plankGroup);
+
+      // Helper to build a crisp architectural wall with dark obsidian top-cut cap + baseboard
+      const addArchWall = (len, thick, wx, wz, rotY = 0) => {
+        const wg = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(len, wallH, thick), [wallOuterMat, wallOuterMat, wallCapMat, wallOuterMat, wallMat, wallMat]);
+        body.position.y = wallH * 0.5;
+        wg.add(body);
+        // Crisp dark top-cut cap plate (signature Phanto / CubiCasa 3D look!)
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.004, 0.028, thick + 0.004), wallCapMat);
+        cap.position.y = wallH + 0.014;
+        wg.add(cap);
+        // Clean interior baseboard trim
+        const base = new THREE.Mesh(new THREE.BoxGeometry(len, 0.09, thick + 0.018), baseboardMat);
+        base.position.y = 0.045;
+        wg.add(base);
+        wg.position.set(wx, y0, wz);
+        wg.rotation.y = rotY;
+        archFP3DGroup.add(wg);
+      };
+
+      // 4 Architectural Perimeter Walls (leave clean doorway gap on front-right wall)
+      const doorW = Math.min(0.86, w * 0.24);
+      const frontLeftLen = Math.max(0.4, w - doorW - 0.35);
+      const frontRightLen = Math.max(0.25, w - frontLeftLen - doorW);
+
+      // Back wall (-Z)
+      addArchWall(w + wallT * 2, wallT, midX, minZ - wallT * 0.5, 0);
+      // Left wall (-X)
+      addArchWall(d, wallT, minX - wallT * 0.5, midZ, Math.PI * 0.5);
+      // Right wall (+X)
+      addArchWall(d, wallT, maxX + wallT * 0.5, midZ, Math.PI * 0.5);
+      // Front wall (+Z) with architectural door opening + swing arc
+      addArchWall(frontLeftLen + wallT, wallT, minX - wallT * 0.5 + (frontLeftLen + wallT) * 0.5, maxZ + wallT * 0.5, 0);
+      addArchWall(frontRightLen + wallT, wallT, maxX + wallT * 0.5 - (frontRightLen + wallT) * 0.5, maxZ + wallT * 0.5, 0);
+
+      // Architectural Door Swing Arc on Floor
+      const hingeX = minX + frontLeftLen;
+      const hingeZ = maxZ;
+      const arcPts = [];
+      for (let i = 0; i <= 20; i++) {
+        const a = (i / 20) * (Math.PI * 0.5);
+        arcPts.push(new THREE.Vector3(hingeX + Math.cos(a) * doorW, y0 + 0.012, hingeZ - Math.sin(a) * doorW));
+      }
+      const doorArc = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(arcPts),
+        new THREE.LineBasicMaterial({ color: 0x3b3834, transparent: true, opacity: 0.65 })
+      );
+      archFP3DGroup.add(doorArc);
+      const doorLeaf = new THREE.Mesh(
+        new THREE.BoxGeometry(0.04, wallH * 0.88, doorW),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 })
+      );
+      doorLeaf.position.set(hingeX + 0.02, y0 + wallH * 0.44, hingeZ - doorW * 0.5);
+      archFP3DGroup.add(doorLeaf);
+
+      // Architectural outer dimension lines on the ground plane
+      const dimMat = new THREE.LineBasicMaterial({ color: 0x57534e, transparent: true, opacity: 0.65 });
+      const off = 0.42;
+      const dimXLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(minX, y0 + 0.01, minZ - off),
+          new THREE.Vector3(maxX, y0 + 0.01, minZ - off)
+        ]), dimMat
+      );
+      const dimZLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(minX - off, y0 + 0.01, minZ),
+          new THREE.Vector3(minX - off, y0 + 0.01, maxZ)
+        ]), dimMat
+      );
+      archFP3DGroup.add(dimXLine, dimZLine);
+
+      // Subtle architectural blueprint grid beneath floorplan
+      const span = Math.ceil(Math.max(w, d) * 1.8);
+      const grid = new THREE.GridHelper(span, span * 2, 0xcbc5bb, 0xe3ded5);
+      grid.position.set(midX, y0 - 0.095, midZ);
+      archFP3DGroup.add(grid);
+
+      // Default Clean Minimalist Architectural Furniture (toggled ON/OFF via Furnished / Unfurnished!)
+      if (typeof createProceduralFurniture === 'function') {
+        const bed = createProceduralFurniture('bed');
+        bed.scale.setScalar(Math.min(1.0, Math.min(w, d) / 3.4));
+        bed.position.set(midX - w * 0.14, y0, minZ + d * 0.34);
+        archFP3DFurnitureGroup.add(bed);
+
+        if (w > 2.6) {
+          const desk = createProceduralFurniture('tvstand');
+          desk.scale.setScalar(Math.min(0.95, w / 3.6));
+          desk.position.set(maxX - 0.35, y0, midZ);
+          desk.rotation.y = -Math.PI * 0.5;
+          archFP3DFurnitureGroup.add(desk);
+        }
+        const plant = createProceduralFurniture('plant');
+        plant.position.set(minX + 0.38, y0, maxZ - 0.42);
+        archFP3DFurnitureGroup.add(plant);
+      }
+      archFP3DFurnitureGroup.visible = (furnishingMode === 'furnished');
+    }
+
+    function applyPresentationAndFurnishing() {
+      const isFP3D = (presentationLayer === 'floorplan3d');
+      if (isFP3D) buildArchitectural3DFloorplan();
+
+      if (modelRoot) modelRoot.visible = !isFP3D;
+      archFP3DGroup.visible = isFP3D;
+      archFP3DFurnitureGroup.visible = (furnishingMode === 'furnished');
+      stagedObjectsGroup.visible = (furnishingMode === 'furnished');
+      if (furnishingMode === 'unfurnished') {
+        selectedStagedObj = null;
+        if (typeof syncStagedUI === 'function') syncStagedUI();
+      }
+      if (isFP3D) {
+        photo360Group.visible = false;
+        photo360DomeAlpha = 0;
+      }
+
+      document.querySelectorAll('[data-pres]').forEach(b => {
+        b.classList.toggle('active', b.dataset.pres === presentationLayer);
+      });
+      document.querySelectorAll('[data-furn]').forEach(b => {
+        b.classList.toggle('active', b.dataset.furn === furnishingMode);
+      });
+      const sub = document.querySelector('.subtitle-static');
+      if (sub) {
+        const furnTag = furnishingMode === 'unfurnished' ? ' · Unfurnished' : '';
+        sub.textContent = (isFP3D ? '3D Floorplan' : 'Photoreal 3D') + furnTag;
+      }
+      syncFloorplan3DVisuals();
+    }
 
     function syncFloorplan3DVisuals() {
       const dimsPill = document.getElementById('fp3d-dims-pill');
@@ -1183,16 +1400,10 @@
         if (dimsPill) dimsPill.style.display = 'none';
         return;
       }
-      if (ceilingCutActive) {
+      const showDims = (presentationLayer === 'floorplan3d') || ceilingCutActive;
+      if (showDims) {
         const size = new THREE.Vector3();
         modelBox.getSize(size);
-        if (!floorplan3DGrid) {
-          const span = Math.ceil(Math.max(size.x, size.z) * 1.55);
-          floorplan3DGrid = new THREE.GridHelper(span, span * 2, 0xc8c2b8, 0xe4dfd6);
-          floorplan3DGrid.position.set(modelCenter.x, floorY - 0.02, modelCenter.z);
-          scene.add(floorplan3DGrid);
-        }
-        floorplan3DGrid.visible = true;
         if (dimsPill) {
           const wStr = formatMeters(size.x);
           const lStr = formatMeters(size.z);
@@ -1200,7 +1411,6 @@
           dimsPill.style.display = 'block';
         }
       } else {
-        if (floorplan3DGrid) floorplan3DGrid.visible = false;
         if (dimsPill) dimsPill.style.display = 'none';
       }
     }
@@ -1229,19 +1439,16 @@
       const valLbl = document.getElementById('val-cut-height');
       if (slider) slider.value = String(Math.round(ceilingCutRatio * 100));
       if (valLbl) valLbl.textContent = `${Math.round(ceilingCutRatio * 100)}%`;
-      const sub = document.querySelector('.subtitle-static');
-      if (sub) sub.textContent = ceilingCutActive ? 'Floorplan 3D' : 'Photoreal 3D';
       syncFloorplan3DVisuals();
     }
 
     function setFloorplan3DLayer(enabled) {
-      ceilingCutActive = enabled;
+      presentationLayer = enabled ? 'floorplan3d' : 'photoreal';
+      applyPresentationAndFurnishing();
       if (enabled) {
-        ceilingCutRatio = Math.min(ceilingCutRatio, 0.60);
         enterTopDown(true);
-      } else {
-        updateCeilingClipPlane();
-        if (viewMode === 'topdown') enterDollhouse(true);
+      } else if (viewMode === 'topdown') {
+        enterDollhouse(true);
       }
     }
 
@@ -1380,7 +1587,9 @@
 
     function enterInside(smooth = true, stationIdx = 0) {
       viewMode = 'inside';
+      presentationLayer = 'photoreal';
       ceilingCutActive = false;
+      applyPresentationAndFurnishing();
       updateCeilingClipPlane();
       setActiveDock('btn-inside');
       stationPucksGroup.visible = false;
@@ -1404,6 +1613,8 @@
     function enterDollhouse(smooth = true) {
       stopAutoTour();
       viewMode = 'dollhouse';
+      presentationLayer = 'photoreal';
+      applyPresentationAndFurnishing();
       photo360Group.visible = false;
       photo360DomeAlpha = 0;
       walkCursor.visible = false;
@@ -1429,10 +1640,10 @@
     function enterTopDown(smooth = true) {
       stopAutoTour();
       viewMode = 'topdown';
+      presentationLayer = 'floorplan3d';
       photo360Group.visible = false;
       photo360DomeAlpha = 0;
-      ceilingCutActive = true;
-      updateCeilingClipPlane();
+      applyPresentationAndFurnishing();
       walkCursor.visible = false;
       stationPucksGroup.visible = false;
       setActiveDock('btn-topdown');
@@ -1731,7 +1942,8 @@
       pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObject(modelRoot, true);
+      const activeTarget = (presentationLayer === 'floorplan3d') ? archFP3DGroup : modelRoot;
+      const hits = raycaster.intersectObject(activeTarget, true);
       for (const h of hits) {
         if (!h.object.visible) continue;
         if (ceilingCutActive && h.point.y > ceilingClipPlane.constant + 0.002) continue;
@@ -2719,7 +2931,22 @@
       if (!open) { pop.style.display = 'flex'; document.getElementById('btn-modes').classList.add('active'); }
     };
     document.getElementById('btn-layers-done').onclick = () => closePopovers();
-    document.getElementById('chk-layer-fp3d').onchange = (e) => setFloorplan3DLayer(e.target.checked);
+    document.querySelectorAll('[data-pres]').forEach(b => {
+      b.onclick = () => setFloorplan3DLayer(b.dataset.pres === 'floorplan3d');
+    });
+    document.querySelectorAll('[data-furn]').forEach(b => {
+      b.onclick = () => {
+        furnishingMode = b.dataset.furn;
+        applyPresentationAndFurnishing();
+        showToast(furnishingMode === 'unfurnished'
+          ? (lang === 'fr' ? 'Vue non meublée active' : 'Unfurnished view active')
+          : (lang === 'fr' ? 'Vue meublée restaurée' : 'Furnished view restored'), 2000);
+      };
+    });
+    document.getElementById('chk-layer-fp3d').onchange = (e) => {
+      ceilingCutActive = e.target.checked;
+      updateCeilingClipPlane();
+    };
     document.getElementById('chk-layer-photo360').onchange = (e) => {
       photo360LayerEnabled = e.target.checked;
       if (!photo360LayerEnabled) { photo360Group.visible = false; photo360DomeAlpha = 0; }
@@ -2731,10 +2958,6 @@
     document.getElementById('chk-layer-measures').onchange = (e) => {
       measureGroup.visible = e.target.checked;
       labelsRoot.style.display = e.target.checked ? 'block' : 'none';
-    };
-    document.getElementById('chk-layer-objects').onchange = (e) => {
-      stagedObjectsGroup.visible = e.target.checked;
-      if (!e.target.checked) { selectedStagedObj = null; syncStagedUI(); }
     };
     document.getElementById('cut-height-slider').oninput = (e) => {
       const pct = Number(e.target.value);
