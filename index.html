@@ -6,19 +6,21 @@
   <title>Visite Virtuelle 3D · 3D Virtual Tour</title>
   <style>
     :root {
-      --cream: #faf8f4;
-      --canvas-bg: #f1eee8;
-      --ink: #171614;
-      --ink-soft: #524e49;
-      --ink-muted: rgba(23, 22, 20, 0.56);
-      --glass: rgba(252, 250, 247, 0.76);
-      --glass-strong: rgba(252, 250, 247, 0.92);
-      --glass-dark: rgba(18, 17, 16, 0.84);
-      --stroke: rgba(23, 22, 20, 0.08);
-      --specular: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-      --accent: #1e6bf1;
-      --shadow-soft: 0 8px 28px rgba(20, 18, 16, 0.10);
-      --shadow-float: 0 14px 40px rgba(20, 18, 16, 0.15);
+      --cream: #f1f1f1;
+      --cream-deep: #eeeee9;
+      --tile-idle: #e5e5de;
+      --canvas-bg: #f1f1f1;
+      --ink: #3d3d3d;
+      --ink-soft: rgba(61, 61, 61, 0.75);
+      --ink-muted: rgba(61, 61, 61, 0.55);
+      --glass: rgba(241, 241, 241, 0.92);
+      --glass-strong: rgba(241, 241, 241, 0.97);
+      --glass-dark: rgba(61, 61, 61, 0.92);
+      --stroke: rgba(61, 61, 61, 0.08);
+      --specular: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+      --accent: #1a73e8;
+      --shadow-soft: 0 6px 22px rgba(61, 61, 61, 0.08);
+      --shadow-float: 0 12px 34px rgba(61, 61, 61, 0.12);
       --spring: cubic-bezier(0.22, 1, 0.36, 1);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -51,7 +53,7 @@
     .hud-top {
       position: fixed; top: 0; left: 0; right: 0;
       padding: 16px 22px 26px;
-      background: linear-gradient(to bottom, rgba(246, 243, 238, 0.86) 0%, rgba(246, 243, 238, 0.45) 58%, rgba(246, 243, 238, 0) 100%);
+      background: linear-gradient(to bottom, rgba(241, 241, 241, 0.88) 0%, rgba(241, 241, 241, 0.46) 58%, rgba(241, 241, 241, 0) 100%);
       display: flex; align-items: center; justify-content: space-between;
       gap: 14px; z-index: 24; pointer-events: none;
     }
@@ -71,7 +73,7 @@
       font-size: 16px; font-weight: 700; color: var(--ink);
       letter-spacing: -0.35px; line-height: 1.15;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      text-shadow: 0 1px 12px rgba(250, 248, 244, 0.9);
+      text-shadow: 0 1px 12px rgba(241, 241, 241, 0.92);
     }
     .title-sub-row { display: flex; align-items: center; gap: 7px; padding-left: 14px; }
     .subtitle-static {
@@ -81,7 +83,7 @@
     .meta-sub { font-size: 10.5px; font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
     #brand-badge {
       display: none; font-size: 10px; font-weight: 700; color: var(--accent);
-      border-left: 1px solid rgba(23,22,20,0.16); padding-left: 7px; white-space: nowrap;
+      border-left: 1px solid rgba(61,61,61,0.16); padding-left: 7px; white-space: nowrap;
     }
 
     /* Open Borderless Top-Right Inline Utility Controls (No Box) */
@@ -90,7 +92,7 @@
       display: flex; align-items: center; gap: 4px;
       background: transparent; border: none; padding: 0; box-shadow: none;
     }
-    .cap-div { width: 1px; height: 13px; background: rgba(23, 22, 20, 0.16); margin: 0 3px; }
+    .cap-div { width: 1px; height: 13px; background: rgba(61, 61, 61, 0.16); margin: 0 3px; }
     .top-btn {
       pointer-events: auto; cursor: pointer;
       background: transparent; border: none;
@@ -98,7 +100,7 @@
       padding: 6px 9px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.2px;
       transition: background 0.18s var(--spring), transform 0.14s var(--spring);
     }
-    .top-btn:hover { background: rgba(23, 22, 20, 0.07); }
+    .top-btn:hover { background: rgba(61, 61, 61, 0.07); }
     .top-btn:active { transform: scale(0.93); }
     .top-icon-btn {
       pointer-events: auto; cursor: pointer;
@@ -107,7 +109,7 @@
       display: inline-flex; align-items: center; justify-content: center;
       transition: background 0.18s var(--spring), transform 0.14s var(--spring);
     }
-    .top-icon-btn:hover { background: rgba(23, 22, 20, 0.07); }
+    .top-icon-btn:hover { background: rgba(61, 61, 61, 0.07); }
     .top-icon-btn:active { transform: scale(0.92); }
     .top-icon-btn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -160,7 +162,7 @@
       transition: transform 0.18s var(--spring), background 0.18s ease, color 0.18s ease;
     }
     .icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-    .icon-btn:hover { color: var(--ink); background: rgba(23, 22, 20, 0.06); }
+    .icon-btn:hover { color: var(--ink); background: rgba(61, 61, 61, 0.06); }
     .icon-btn:active { transform: scale(0.90); }
     .icon-btn.active { background: var(--ink); color: var(--cream); }
     .icon-btn::before {
@@ -201,27 +203,27 @@
     #mode-popover {
       top: 102px; left: 16px; width: 275px; max-height: min(520px, calc(100vh - 190px));
       padding: 0; gap: 0; border-radius: 16px; overflow: hidden;
-      background: rgba(250, 248, 244, 0.98);
-      border: 1px solid #e0ddd6;
-      box-shadow: 0 14px 36px rgba(23, 22, 20, 0.12);
+      background: rgba(241, 241, 241, 0.98);
+      border: 1px solid rgba(61, 61, 61, 0.08);
+      box-shadow: 0 14px 36px rgba(61, 61, 61, 0.12);
       animation: popIn 0.22s var(--spring);
     }
     .layers-head {
       display: flex; align-items: center; justify-content: space-between;
       padding: 13px 16px 10px;
-      border-bottom: 1px solid #e0ddd6;
+      border-bottom: 1px solid rgba(61, 61, 61, 0.08);
     }
     .layers-head-title {
       font-family: ui-monospace, "SF Mono", Menlo, monospace;
-      font-size: 15.5px; font-weight: 700; color: #171614; letter-spacing: -0.2px;
+      font-size: 15.5px; font-weight: 700; color: #3d3d3d; letter-spacing: -0.2px;
     }
     .layers-done-btn {
-      cursor: pointer; border: none; background: transparent; color: #171614;
+      cursor: pointer; border: none; background: transparent; color: #3d3d3d;
       width: 28px; height: 28px; border-radius: 8px;
       display: inline-flex; align-items: center; justify-content: center;
       transition: background 0.14s ease, transform 0.12s ease;
     }
-    .layers-done-btn:hover { background: rgba(23,22,20,0.07); }
+    .layers-done-btn:hover { background: rgba(61,61,61,0.07); }
     .layers-done-btn:active { transform: scale(0.92); }
     .layers-scroll {
       overflow-y: auto; padding: 10px 14px 16px;
@@ -230,51 +232,51 @@
     /* Mode Switcher Pill: [ 3D Floorplan | LiDAR ] matching modeSwitcherPill 1:1 */
     .mode-switcher-pill {
       display: flex; padding: 2.5px; border-radius: 16px;
-      background: #f0ede6;
+      background: #eeeee9;
     }
     .mode-tab-btn {
       flex: 1; cursor: pointer; border: none; background: transparent;
       font-family: ui-monospace, "SF Mono", Menlo, monospace;
-      font-size: 11.5px; font-weight: 500; color: #171614;
+      font-size: 11.5px; font-weight: 500; color: #3d3d3d;
       padding: 6px 8px; border-radius: 14px;
       transition: all 0.18s var(--spring);
     }
     .mode-tab-btn.active {
-      font-weight: 700; background: #faf8f4;
-      box-shadow: 0 1px 4px rgba(23,22,20,0.10);
+      font-weight: 700; background: #f1f1f1;
+      box-shadow: 0 1px 4px rgba(61,61,61,0.10);
     }
     .layer-sec-label {
       font-family: ui-monospace, "SF Mono", Menlo, monospace;
       font-size: 9.5px; font-weight: 700; letter-spacing: 0.4px;
-      color: rgba(23,22,20,0.52); text-transform: uppercase;
+      color: rgba(61,61,61,0.52); text-transform: uppercase;
       padding: 0 4px;
     }
-    .layer-divider { height: 1px; background: rgba(224, 221, 214, 0.7); }
+    .layer-divider { height: 1px; background: rgba(61, 61, 61, 0.08); }
     .layer-list { display: flex; flex-direction: column; gap: 3px; }
     .eye-row {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       padding: 6px 6px; border-radius: 10px;
       transition: background 0.14s ease;
     }
-    .eye-row:hover { background: rgba(23,22,20,0.045); }
+    .eye-row:hover { background: rgba(61,61,61,0.045); }
     .eye-row.selected { background: rgba(30, 107, 241, 0.10); }
     .eye-row-title {
       flex: 1; min-width: 0; cursor: pointer; border: none; background: transparent; text-align: left;
       font-family: ui-monospace, "SF Mono", Menlo, monospace;
-      font-size: 12.5px; font-weight: 500; color: #171614;
+      font-size: 12.5px; font-weight: 500; color: #3d3d3d;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    .eye-row.selected .eye-row-title { font-weight: 700; color: #1e6bf1; }
+    .eye-row.selected .eye-row-title { font-weight: 700; color: #1a73e8; }
     .eye-row.is-hidden .eye-row-title { opacity: 0.45; }
     .eye-btn {
       cursor: pointer; border: none; background: transparent;
       width: 26px; height: 26px; border-radius: 8px;
       display: inline-flex; align-items: center; justify-content: center;
-      color: #171614; transition: background 0.14s ease, opacity 0.14s ease;
+      color: #3d3d3d; transition: background 0.14s ease, opacity 0.14s ease;
       flex: 0 0 auto;
     }
-    .eye-btn:hover { background: rgba(23,22,20,0.07); }
-    .eye-btn.off { color: rgba(23,22,20,0.38); }
+    .eye-btn:hover { background: rgba(61,61,61,0.07); }
+    .eye-btn.off { color: rgba(61,61,61,0.38); }
     .eye-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .obj-sec-head { display: flex; align-items: center; gap: 6px; padding: 0 4px; }
     .obj-hdr-pill {
@@ -285,13 +287,13 @@
       transition: transform 0.12s ease, opacity 0.14s ease;
     }
     .obj-hdr-pill:active { transform: scale(0.94); }
-    .obj-hdr-pill.def { background: #ebe8e1; color: #171614; }
-    .obj-hdr-pill.add { background: rgba(30, 107, 241, 0.12); color: #1e6bf1; }
+    .obj-hdr-pill.def { background: #e5e5de; color: #3d3d3d; }
+    .obj-hdr-pill.add { background: rgba(30, 107, 241, 0.12); color: #1a73e8; }
     .obj-empty-box {
       display: flex; flex-direction: column; align-items: center; gap: 7px;
       padding: 14px 4px; text-align: center;
     }
-    .obj-empty-box p { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; color: rgba(23,22,20,0.52); }
+    .obj-empty-box p { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; color: rgba(61,61,61,0.52); }
     .obj-empty-links { display: flex; gap: 12px; }
     .obj-empty-links button {
       cursor: pointer; border: none; background: transparent;
@@ -306,7 +308,7 @@
     .pop-title { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.9px; color: var(--ink-muted); }
     .seg-row {
       display: flex; gap: 4px; padding: 3px;
-      background: rgba(23, 22, 20, 0.055); border-radius: 999px;
+      background: rgba(61, 61, 61, 0.055); border-radius: 999px;
     }
     .seg-btn {
       flex: 1; cursor: pointer; border: none;
@@ -325,7 +327,7 @@
     input[type="range"] {
       -webkit-appearance: none; appearance: none;
       width: 100%; height: 3px; border-radius: 999px;
-      background: rgba(23, 22, 20, 0.15); outline: none; cursor: pointer;
+      background: rgba(61, 61, 61, 0.15); outline: none; cursor: pointer;
     }
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none; appearance: none;
@@ -460,7 +462,7 @@
       min-width: 58px;
       transition: transform 0.18s var(--spring), background 0.18s ease, color 0.18s ease;
     }
-    .dock-item:hover { background: rgba(23, 22, 20, 0.055); color: var(--ink); }
+    .dock-item:hover { background: rgba(61, 61, 61, 0.055); color: var(--ink); }
     .dock-item:active { transform: scale(0.93); }
     .dock-tile {
       width: auto; height: auto; border-radius: 0;
@@ -474,7 +476,7 @@
     .dock-label { font-size: 10px; font-weight: 600; color: inherit; letter-spacing: 0.12px; white-space: nowrap; }
     .dock-item.active {
       background: var(--ink); color: var(--cream);
-      box-shadow: 0 4px 14px rgba(23, 22, 20, 0.22);
+      box-shadow: 0 4px 14px rgba(61, 61, 61, 0.22);
     }
     .dock-item.active .dock-tile { background: transparent; color: var(--cream); box-shadow: none; }
     .dock-item.active .dock-label { color: var(--cream); font-weight: 700; }
@@ -482,7 +484,7 @@
       position: absolute; top: -6px; left: 50%; transform: translateX(-50%);
       background: var(--ink); color: var(--cream);
       font-size: 7.5px; font-weight: 800; letter-spacing: 0.35px; font-variant-numeric: tabular-nums;
-      padding: 1.5px 6px; border-radius: 999px; border: 1.5px solid #faf8f4;
+      padding: 1.5px 6px; border-radius: 999px; border: 1.5px solid #f1f1f1;
       white-space: nowrap; pointer-events: none;
       box-shadow: 0 2px 6px rgba(0,0,0,0.14);
     }
@@ -518,7 +520,7 @@
 
     /* Editorial Splash Loading Screen — Minimal & Quiet */
     #loading-overlay {
-      position: fixed; inset: 0; background: #f2efe9;
+      position: fixed; inset: 0; background: #f1f1f1;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 12px; z-index: 40; padding: 28px; text-align: center;
       transition: opacity 0.32s var(--spring);
@@ -529,11 +531,11 @@
     }
     .spinner {
       width: 24px; height: 24px;
-      border: 2px solid rgba(23,22,20,0.10); border-top-color: var(--ink);
+      border: 2px solid rgba(61,61,61,0.10); border-top-color: var(--ink);
       border-radius: 50%; animation: spin 0.72s linear infinite;
     }
     .progress-bar-wrap {
-      width: 164px; height: 2.5px; background: rgba(23,22,20,0.09);
+      width: 164px; height: 2.5px; background: rgba(61,61,61,0.09);
       border-radius: 999px; overflow: hidden;
     }
     #progress-bar-fill {
@@ -551,7 +553,7 @@
       align-items: center; gap: 6px; color: var(--ink);
       transition: transform 0.18s var(--spring), background 0.16s ease;
     }
-    .obj-card:hover { background: rgba(23,22,20,0.065); transform: translateY(-1px); }
+    .obj-card:hover { background: rgba(61,61,61,0.065); transform: translateY(-1px); }
     .obj-card:active { transform: scale(0.93); }
     .obj-card svg { width: 21px; height: 21px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     .obj-card span { font-size: 10px; font-weight: 600; color: var(--ink-soft); text-align: center; line-height: 1.1; }
@@ -610,9 +612,9 @@
   <div id="loading-overlay">
     <div class="loading-card">
       <div class="spinner" id="loading-spinner"></div>
-      <div id="loading-text" style="font-size:13px;font-weight:700;color:#1B1917;letter-spacing:-0.1px;">Visite 3D…</div>
+      <div id="loading-text" style="font-size:13px;font-weight:700;color:#3d3d3d;letter-spacing:-0.1px;">Visite 3D…</div>
       <div class="progress-bar-wrap" id="progress-wrap"><div id="progress-bar-fill"></div></div>
-      <div id="loading-progress" style="font-size:10.5px;font-weight:700;color:rgba(27,25,23,0.48);"></div>
+      <div id="loading-progress" style="font-size:10.5px;font-weight:700;color:rgba(61,61,61,0.55);"></div>
     </div>
   </div>
 
@@ -637,7 +639,7 @@
       <div class="compass-badge" title="Orientation">
         <svg id="compass-needle" viewBox="0 0 24 24">
           <polygon points="12 3 15.2 12 12 10.2 8.8 12" fill="#ef4444"/>
-          <polygon points="12 21 8.8 12 12 13.8 15.2 12" fill="#171614" fill-opacity="0.35"/>
+          <polygon points="12 21 8.8 12 12 13.8 15.2 12" fill="#3d3d3d" fill-opacity="0.35"/>
         </svg>
       </div>
       <span class="cap-div"></span>
@@ -852,7 +854,7 @@
     // Three.js Scene
     const container = document.getElementById('canvas-container');
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xf3f0ea);
+    scene.background = new THREE.Color(0xf1f1f1);
     let walkthroughBackdropBox = null;
 
     function buildWalkthroughBackdropShell() {
@@ -970,7 +972,7 @@
     );
     const ringDot = new THREE.Mesh(
       new THREE.CircleGeometry(0.045, 24).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x1e6bf1, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthTest: false })
+      new THREE.MeshBasicMaterial({ color: 0x1a73e8, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthTest: false })
     );
     const walkCursor = new THREE.Group();
     walkCursor.add(ringOuter, ringDot);
@@ -1161,7 +1163,7 @@
       const curve = new THREE.CatmullRomCurve3(pts);
       const tube = new THREE.Mesh(
         new THREE.TubeGeometry(curve, Math.max(24, pts.length * 10), 0.018, 8, false),
-        new THREE.MeshBasicMaterial({ color: 0x1e6bf1, transparent: true, opacity: 0.9, depthTest: false })
+        new THREE.MeshBasicMaterial({ color: 0x1a73e8, transparent: true, opacity: 0.9, depthTest: false })
       );
       tube.renderOrder = 960;
       walkPathGroup.add(tube);
@@ -1476,9 +1478,9 @@
           : `${Math.round((room.area || 0) * 10.7639)} sq ft`;
         const el = document.createElement('div');
         el.className = 'measure-tag';
-        el.style.background = 'rgba(250, 248, 244, 0.92)';
+        el.style.background = 'rgba(241, 241, 241, 0.95)';
         el.style.color = '#171614';
-        el.style.border = '1px solid rgba(23,22,20,0.12)';
+        el.style.border = '1px solid rgba(61,61,61,0.12)';
         el.style.display = 'none';
         el.textContent = `${room.name || 'Room'} · ${areaStr}`;
         labelsRoot.appendChild(el);
@@ -1781,7 +1783,7 @@
       stationPucksGroup.children.forEach((g, i) => {
         const active = i === idx;
         g.scale.setScalar(active ? 1.18 : 1.0);
-        g.children[1].material.color.setHex(active ? 0x1e6bf1 : 0xffffff);
+        g.children[1].material.color.setHex(active ? 0x1a73e8 : 0xffffff);
       });
     }
 
@@ -2058,7 +2060,7 @@
     const Z_AXIS = new THREE.Vector3(0, 0, 1);
     const measureReticle = new THREE.Group();
     const retOuterMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.96, depthTest: false });
-    const retInnerMat = new THREE.MeshBasicMaterial({ color: 0x1e6bf1, side: THREE.DoubleSide, transparent: true, opacity: 0.98, depthTest: false });
+    const retInnerMat = new THREE.MeshBasicMaterial({ color: 0x1a73e8, side: THREE.DoubleSide, transparent: true, opacity: 0.98, depthTest: false });
     const retRing = new THREE.Mesh(new THREE.RingGeometry(0.036, 0.052, 32), retOuterMat);
     const retHalo = new THREE.Mesh(new THREE.RingGeometry(0.052, 0.062, 32), new THREE.MeshBasicMaterial({ color: 0x1b1917, side: THREE.DoubleSide, transparent: true, opacity: 0.50, depthTest: false }));
     const retDot = new THREE.Mesh(new THREE.CircleGeometry(0.013, 20), retInnerMat);
@@ -2078,7 +2080,7 @@
 
     // Live rubber-band preview line + floating live distance tag
     const previewLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-    const previewLineMat = new THREE.LineBasicMaterial({ color: 0x1e6bf1, depthTest: false, transparent: true, opacity: 0.95 });
+    const previewLineMat = new THREE.LineBasicMaterial({ color: 0x1a73e8, depthTest: false, transparent: true, opacity: 0.95 });
     const previewLine = new THREE.Line(previewLineGeo, previewLineMat);
     previewLine.visible = false;
     previewLine.renderOrder = 1000;
@@ -2093,7 +2095,7 @@
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
 
-    function createSurfacePin(point, normal, colorHex = 0x1e6bf1) {
+    function createSurfacePin(point, normal, colorHex = 0x1a73e8) {
       const g = new THREE.Group();
       const halo = new THREE.Mesh(
         new THREE.RingGeometry(0.030, 0.038, 24),
@@ -2115,7 +2117,7 @@
       return g;
     }
 
-    function buildMeasurementGroup(a, na, b, nb, accentHex = 0x1e6bf1) {
+    function buildMeasurementGroup(a, na, b, nb, accentHex = 0x1a73e8) {
       const g = new THREE.Group();
       const aLift = a.clone().addScaledVector(na, 0.005);
       const bLift = b.clone().addScaledVector(nb, 0.005);
@@ -2152,7 +2154,7 @@
 
     function rebuildMeasurementVisual(m, accentHex = null) {
       if (m.group) measureGroup.remove(m.group);
-      const hex = accentHex != null ? accentHex : (m.accentHex || 0x1e6bf1);
+      const hex = accentHex != null ? accentHex : (m.accentHex || 0x1a73e8);
       m.accentHex = hex;
       m.group = buildMeasurementGroup(m.a, m.na, m.b, m.nb, hex);
       measureGroup.add(m.group);
@@ -2229,7 +2231,7 @@
       return { point: pt, normal: rawNormal, snapped, axisLocked };
     }
 
-    function positionReticleOnSurface(pt, normal, accentHex = 0x1e6bf1) {
+    function positionReticleOnSurface(pt, normal, accentHex = 0x1a73e8) {
       const lift = pt.clone().addScaledVector(normal, 0.004);
       measureReticle.position.copy(lift);
       measureReticle.quaternion.setFromUnitVectors(Z_AXIS, normal);
@@ -2253,7 +2255,7 @@
       const res = snapMeasurePoint(hit.point, hit.normal, anchor, excludeM);
       const accentHex = (holdDragMode === 'editEndpoint' || holdDragMode === 'editPending')
         ? 0xf59e0b
-        : ((res.snapped || res.axisLocked) ? 0x10b981 : 0x1e6bf1);
+        : ((res.snapped || res.axisLocked) ? 0x10b981 : 0x1a73e8);
       positionReticleOnSurface(res.point, res.normal, accentHex);
 
       if (anchor && holdDragMode !== 'editEndpoint' && holdDragMode !== 'editPending') {
@@ -2287,7 +2289,7 @@
       }
     }
 
-    function commitMeasurementPair(a, na, b, nb, accentHex = 0x1e6bf1) {
+    function commitMeasurementPair(a, na, b, nb, accentHex = 0x1a73e8) {
       const g = buildMeasurementGroup(a, na, b, nb, accentHex);
       measureGroup.add(g);
       const labelEl = document.createElement('div');
@@ -2396,12 +2398,12 @@
               const res = snapMeasurePoint(surf.point, surf.normal, null);
               pendingStart = res.point.clone();
               pendingNormal = res.normal.clone();
-              pendingMarker = createSurfacePin(pendingStart, pendingNormal, 0x1e6bf1);
+              pendingMarker = createSurfacePin(pendingStart, pendingNormal, 0x1a73e8);
               measureGroup.add(pendingMarker);
             }
             holdOriginPt = pendingStart.clone();
             holdOriginNormal = pendingNormal.clone();
-            positionReticleOnSurface(surf.point, surf.normal, 0x1e6bf1);
+            positionReticleOnSurface(surf.point, surf.normal, 0x1a73e8);
             document.getElementById('measure-text').textContent = lang === 'fr' ? 'Glissez sur la surface jusqu’au point B…' : 'Drag along surface to Point B…';
           }
         }, 190);
@@ -2545,7 +2547,7 @@
             if (target.which === 'a') { target.m.a.copy(res.point); target.m.na.copy(res.normal); }
             else { target.m.b.copy(res.point); target.m.nb.copy(res.normal); }
           }
-          const finalHex = (res && (res.snapped || res.axisLocked)) ? 0x10b981 : 0x1e6bf1;
+          const finalHex = (res && (res.snapped || res.axisLocked)) ? 0x10b981 : 0x1a73e8;
           rebuildMeasurementVisual(target.m, finalHex);
           document.getElementById('measure-text').textContent = formatMeters(target.m.a.distanceTo(target.m.b));
           return;
@@ -2553,7 +2555,7 @@
 
         if (mode === 'editPending' && pendingStart) {
           if (pendingMarker) measureGroup.remove(pendingMarker);
-          pendingMarker = createSurfacePin(pendingStart, pendingNormal, 0x1e6bf1);
+          pendingMarker = createSurfacePin(pendingStart, pendingNormal, 0x1a73e8);
           measureGroup.add(pendingMarker);
           document.getElementById('measure-text').textContent = i18n[lang].tapSecond;
           return;
@@ -2564,7 +2566,7 @@
           if (didDrag && res && pendingStart.distanceTo(res.point) > 0.04) {
             const a = pendingStart.clone(), na = pendingNormal.clone();
             const b = res.point.clone(), nb = res.normal.clone();
-            const accentHex = (res.snapped || res.axisLocked) ? 0x10b981 : 0x1e6bf1;
+            const accentHex = (res.snapped || res.axisLocked) ? 0x10b981 : 0x1a73e8;
             clearPendingDot();
             commitMeasurementPair(a, na, b, nb, accentHex);
           } else {
@@ -2617,13 +2619,13 @@
         if (!pendingStart) {
           pendingStart = res.point.clone();
           pendingNormal = res.normal.clone();
-          pendingMarker = createSurfacePin(pendingStart, pendingNormal, 0x1e6bf1);
+          pendingMarker = createSurfacePin(pendingStart, pendingNormal, 0x1a73e8);
           measureGroup.add(pendingMarker);
           document.getElementById('measure-text').textContent = i18n[lang].tapSecond;
         } else {
           const a = pendingStart.clone(), na = pendingNormal.clone();
           const b = res.point.clone(), nb = res.normal.clone();
-          const accentHex = (res.snapped || res.axisLocked) ? 0x10b981 : 0x1e6bf1;
+          const accentHex = (res.snapped || res.axisLocked) ? 0x10b981 : 0x1a73e8;
           clearPendingDot();
           commitMeasurementPair(a, na, b, nb, accentHex);
         }
@@ -2689,7 +2691,7 @@
 
     const selectRingMesh = new THREE.Mesh(
       new THREE.RingGeometry(0.45, 0.52, 40).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x1e6bf1, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthTest: false })
+      new THREE.MeshBasicMaterial({ color: 0x1a73e8, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthTest: false })
     );
     selectRingMesh.visible = false;
     selectRingMesh.renderOrder = 990;
