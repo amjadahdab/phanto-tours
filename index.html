@@ -1005,15 +1005,15 @@
           shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>
               uniform float uLiveMix;
+              uniform float uWalkthroughPhotoOnly;
+              uniform float uCrossfade;
               uniform sampler2D uLivePhoto0, uLiveDepth0; uniform float uSlotOn0, uPhotoTanH0, uPhotoTanV0;
               uniform vec3 uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0;
               uniform sampler2D uLivePhoto1, uLiveDepth1; uniform float uSlotOn1, uPhotoTanH1, uPhotoTanV1;
               uniform vec3 uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1;
-              uniform sampler2D uLivePhoto2, uLiveDepth2; uniform float uSlotOn2, uPhotoTanH2, uPhotoTanV2;
-              uniform vec3 uPhotoPos2, uPhotoFwd2, uPhotoRight2, uPhotoUp2;
               varying vec3 vPhantoWPos;
               varying vec3 vPhantoWNorm;
-              vec4 evalBackdropCam(
+              vec4 evalBackdropSingle(
                 sampler2D pTex, float on,
                 vec3 cPos, vec3 cFwd, vec3 cRight, vec3 cUp, float tanH, float tanV,
                 vec3 wPos, vec3 wNorm
@@ -1023,25 +1023,28 @@
                 float z = dot(d, cFwd);
                 if (z <= 0.14 || z > 20.0) return vec4(0.0);
                 float facing = dot(wNorm, normalize(-d));
-                if (facing <= 0.15) return vec4(0.0);
+                if (facing <= 0.12) return vec4(0.0);
                 float px = dot(d, cRight) / (z * tanH);
                 float py = dot(d, cUp) / (z * tanV);
                 vec2 puv = vec2(px * 0.5 + 0.5, py * 0.5 + 0.5);
                 if (puv.x <= 0.0 || puv.x >= 1.0 || puv.y <= 0.0 || puv.y >= 1.0) return vec4(0.0);
-                float fx = smoothstep(0.0, 0.12, puv.x) * smoothstep(0.0, 0.12, 1.0 - puv.x);
-                float fy = smoothstep(0.0, 0.12, puv.y) * smoothstep(0.0, 0.12, 1.0 - puv.y);
-                float w = fx * fy * pow(facing, 1.4);
-                return vec4(texture2D(pTex, puv).rgb * w, w);
+                float fx = smoothstep(0.0, 0.04, puv.x) * smoothstep(0.0, 0.04, 1.0 - puv.x);
+                float fy = smoothstep(0.0, 0.04, puv.y) * smoothstep(0.0, 0.04, 1.0 - puv.y);
+                return vec4(texture2D(pTex, puv).rgb, fx * fy);
               }`)
             .replace('#include <map_fragment>', `#include <map_fragment>
-              if (uLiveMix > 0.01) {
+              if (uWalkthroughPhotoOnly > 0.5 || uLiveMix > 0.01) {
                 vec3 wn = normalize(vPhantoWNorm);
-                vec4 s0 = evalBackdropCam(uLivePhoto0, uSlotOn0, uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0, uPhotoTanH0, uPhotoTanV0, vPhantoWPos, wn);
-                vec4 s1 = evalBackdropCam(uLivePhoto1, uSlotOn1, uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1, uPhotoTanH1, uPhotoTanV1, vPhantoWPos, wn);
-                vec4 s2 = evalBackdropCam(uLivePhoto2, uSlotOn2, uPhotoPos2, uPhotoFwd2, uPhotoRight2, uPhotoUp2, uPhotoTanH2, uPhotoTanV2, vPhantoWPos, wn);
-                float wSum = s0.a + s1.a + s2.a;
-                if (wSum > 0.001) {
-                  diffuseColor.rgb = mix(diffuseColor.rgb, (s0.rgb + s1.rgb + s2.rgb) / wSum, clamp(wSum * 2.5, 0.0, 1.0) * uLiveMix);
+                vec4 a = evalBackdropSingle(uLivePhoto0, uSlotOn0, uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0, uPhotoTanH0, uPhotoTanV0, vPhantoWPos, wn);
+                vec4 b = (uCrossfade > 0.001)
+                  ? evalBackdropSingle(uLivePhoto1, uSlotOn1, uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1, uPhotoTanH1, uPhotoTanV1, vPhantoWPos, wn)
+                  : vec4(0.0);
+                float wA = a.a * (1.0 - uCrossfade);
+                float wB = b.a * uCrossfade;
+                float wTot = wA + wB;
+                if (wTot > 0.001) {
+                  vec3 col = (a.rgb * wA + b.rgb * wB) / wTot;
+                  diffuseColor.rgb = mix(diffuseColor.rgb, col, clamp(wTot, 0.0, 1.0));
                 }
               }`);
         };
@@ -1247,9 +1250,15 @@
       return rt.texture;
     }
 
-    const activeSlotIndices = [-1, -1, -1];
+    // Single-Active-Photo Viewpoint Projection (Slot 0 = Active Photo A, Slot 1 = Crossfade Target Photo B)
+    const activeSlotIndices = [-1, -1];
+    let transitionFromIdx = -1;
+    let transitionToIdx = -1;
+    let prunedRawKeyframesDone = false;
     const livePhotoUniforms = {
       uLiveMix: { value: 0.0 },
+      uWalkthroughPhotoOnly: { value: 0.0 }, // 1.0 in Walkthrough -> hides LiDAR texture, shows 100% crisp photo
+      uCrossfade: { value: 0.0 },            // 0.0 at rest (100% Photo A); 0->1 over 500ms hotspot transition
       uLivePhoto0: { value: dummyTex }, uLiveDepth0: { value: dummyTex }, uSlotOn0: { value: 0.0 },
       uPhotoPos0: { value: new THREE.Vector3() }, uPhotoFwd0: { value: new THREE.Vector3(0,0,-1) },
       uPhotoRight0: { value: new THREE.Vector3(1,0,0) }, uPhotoUp0: { value: new THREE.Vector3(0,1,0) },
@@ -1257,11 +1266,7 @@
       uLivePhoto1: { value: dummyTex }, uLiveDepth1: { value: dummyTex }, uSlotOn1: { value: 0.0 },
       uPhotoPos1: { value: new THREE.Vector3() }, uPhotoFwd1: { value: new THREE.Vector3(0,0,-1) },
       uPhotoRight1: { value: new THREE.Vector3(1,0,0) }, uPhotoUp1: { value: new THREE.Vector3(0,1,0) },
-      uPhotoTanH1: { value: 0.7 }, uPhotoTanV1: { value: 0.52 },
-      uLivePhoto2: { value: dummyTex }, uLiveDepth2: { value: dummyTex }, uSlotOn2: { value: 0.0 },
-      uPhotoPos2: { value: new THREE.Vector3() }, uPhotoFwd2: { value: new THREE.Vector3(0,0,-1) },
-      uPhotoRight2: { value: new THREE.Vector3(1,0,0) }, uPhotoUp2: { value: new THREE.Vector3(0,1,0) },
-      uPhotoTanH2: { value: 0.7 }, uPhotoTanV2: { value: 0.52 }
+      uPhotoTanH1: { value: 0.7 }, uPhotoTanV1: { value: 0.52 }
     };
 
     function applyFirstPersonCamera() {
@@ -1303,7 +1308,7 @@
     function buildPhoto360Dome() {
       photoPosOffset.set(0, 0, 0);
       photo360Ready = false;
-      activeSlotIndices[0] = activeSlotIndices[1] = activeSlotIndices[2] = -1;
+      activeSlotIndices[0] = activeSlotIndices[1] = -1;
       if (!photoNodes.length) return;
       if (!photosManifestAligned && !modelBox.isEmpty()) {
         const avg = new THREE.Vector3();
@@ -1363,41 +1368,94 @@
       return true;
     }
 
+    // Rule 2: Prune keyframes by pitch (<= ±15°), wall clearance (>= 0.8m via 4-way raycast), & 1.25m spacing
+    function pruneWalkthroughKeyframes(rawNodes) {
+      if (!Array.isArray(rawNodes) || !rawNodes.length) return [];
+      const strictPitchSin = Math.sin(THREE.MathUtils.degToRad(15));
+      const relaxedPitchSin = Math.sin(THREE.MathUtils.degToRad(25));
+      const minSpacing = 1.2;
+
+      let minRoomSpan = 99;
+      if (modelRoot && !modelBox.isEmpty()) {
+        const sz = new THREE.Vector3();
+        modelBox.getSize(sz);
+        minRoomSpan = Math.min(sz.x, sz.z);
+      }
+      const wallClearance = Math.min(0.8, Math.max(0.28, minRoomSpan * 0.28));
+      const wallDirs = [
+        new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0),
+        new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)
+      ];
+      const probeRay = new THREE.Raycaster();
+      const rayMeshes = [];
+      if (modelRoot) {
+        modelRoot.traverse((o) => { if (o.isMesh && o.visible) rayMeshes.push(o); });
+      }
+
+      function hasWallClearance(node) {
+        if (!rayMeshes.length || !photosManifestAligned) return true;
+        const origin = new THREE.Vector3(node.pos[0], node.pos[1], node.pos[2]);
+        for (const dir of wallDirs) {
+          probeRay.set(origin, dir);
+          probeRay.far = wallClearance;
+          const hits = probeRay.intersectObjects(rayMeshes, false);
+          if (hits.length && hits[0].distance < wallClearance) return false;
+        }
+        return true;
+      }
+
+      function filterPass(maxPitchSin, checkWalls) {
+        const kept = [];
+        for (const n of rawNodes) {
+          if (!Array.isArray(n.pos) || !Array.isArray(n.forward)) continue;
+          const f = new THREE.Vector3(n.forward[0], n.forward[1], n.forward[2]).normalize();
+          if (Math.abs(f.y) > maxPitchSin) continue;
+          if (checkWalls && !hasWallClearance(n)) continue;
+          const tooClose = kept.some((k) => Math.hypot(n.pos[0] - k.pos[0], n.pos[2] - k.pos[2]) < minSpacing);
+          if (!tooClose) kept.push(n);
+        }
+        return kept;
+      }
+
+      let kept = filterPass(strictPitchSin, true);
+      if (!kept.length) kept = filterPass(relaxedPitchSin, true);
+      if (!kept.length) kept = filterPass(relaxedPitchSin, false);
+      return kept.length ? kept : [rawNodes[0]];
+    }
+
     function updateGeometryLockedLivePhoto(dt) {
-      // Active in Inside Walkthrough AND when zoomed in close in Dollhouse!
-      const closeOrbit = (viewMode === 'dollhouse' && camera.position.distanceTo(controls.target) < modelRadius * 1.15);
-      const wantLive = photosManifestAligned && photo360LayerEnabled && (viewMode === 'inside' || closeOrbit)
-        && !measureMode && presentationLayer === 'photoreal' && photoNodes.length > 0;
-      if (!wantLive) {
-        livePhotoUniforms.uLiveMix.value += (0.0 - livePhotoUniforms.uLiveMix.value) * Math.min(1, dt * 10);
+      // Rule 1 & 2: Walkthrough ONLY (Dollhouse/Orbit ALWAYS renders the clean 3D LiDAR mesh!)
+      // At rest: 100% ONLY ONE active photograph (Slot 0) projected onto invisible 3D depth mesh.
+      // During 0.5s hotspot transition: crossfades Photo A (1->0) to Photo B (0->1), then locks 100% onto Photo B.
+      const inPhotoWalkthrough = photosManifestAligned && photo360LayerEnabled
+        && viewMode === 'inside' && presentationLayer === 'photoreal' && photoNodes.length > 0;
+      if (!inPhotoWalkthrough) {
+        livePhotoUniforms.uWalkthroughPhotoOnly.value = 0.0;
+        livePhotoUniforms.uLiveMix.value = 0.0;
+        livePhotoUniforms.uCrossfade.value = 0.0;
         return;
       }
-      const camFwd = new THREE.Vector3();
-      camera.getWorldDirection(camFwd);
-      const refPos = (viewMode === 'inside') ? fpPos : camera.position;
 
-      // Score all aligned keyframes and pick Top 3 best matching viewpoints
-      const scored = [];
-      for (let i = 0; i < photoNodes.length; i++) {
-        const n = photoNodes[i];
-        const nFwd = new THREE.Vector3(n.forward[0], n.forward[1], n.forward[2]).normalize();
-        const dot = camFwd.dot(nFwd);
-        if (dot < 0.25) continue;
-        const nPos = new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]);
-        const dist = refPos.distanceTo(nPos);
-        const score = dot * 3.2 - dist * 0.40;
-        scored.push({ idx: i, score });
-      }
-      scored.sort((a, b) => b.score - a.score);
-
-      let anyLoaded = false;
-      for (let slot = 0; slot < 3; slot++) {
-        const cand = slot < scored.length ? scored[slot].idx : -1;
-        if (bindPhotoSlot(slot, cand)) anyLoaded = true;
+      // If transitioning between viewpoints, bind Photo A -> Slot 0 and Photo B -> Slot 1 and drive uCrossfade
+      if (camAnim && camAnim.isFirstPerson && transitionFromIdx >= 0 && transitionToIdx >= 0 && transitionFromIdx !== transitionToIdx) {
+        const aReady = bindPhotoSlot(0, transitionFromIdx);
+        const bReady = bindPhotoSlot(1, transitionToIdx);
+        const t = Math.min(1, Math.max(0, (performance.now() - camAnim.startTime) / Math.max(1, camAnim.duration)));
+        const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        livePhotoUniforms.uCrossfade.value = bReady ? ease : 0.0;
+        const ready = aReady || bReady;
+        livePhotoUniforms.uWalkthroughPhotoOnly.value = ready ? 1.0 : 0.0;
+        livePhotoUniforms.uLiveMix.value = ready ? 1.0 : 0.0;
+        return;
       }
 
-      const targetMix = anyLoaded ? ((camAnim && camAnim.isFirstPerson) ? 0.55 : 0.96) : 0.0;
-      livePhotoUniforms.uLiveMix.value += (targetMix - livePhotoUniforms.uLiveMix.value) * Math.min(1, dt * 8);
+      // At rest: lock 100% onto ONLY ONE active viewpoint photograph (no overlapping collage!)
+      const activeIdx = (activeStationIdx >= 0 && activeStationIdx < photoNodes.length) ? activeStationIdx : 0;
+      const aReady = bindPhotoSlot(0, activeIdx);
+      bindPhotoSlot(1, -1);
+      livePhotoUniforms.uCrossfade.value = 0.0;
+      livePhotoUniforms.uWalkthroughPhotoOnly.value = aReady ? 1.0 : 0.0;
+      livePhotoUniforms.uLiveMix.value = aReady ? 1.0 : 0.0;
     }
 
     // =========================================================================
@@ -1746,10 +1804,26 @@
       const puckDiscGeo = new THREE.CircleGeometry(0.135, 32);
       puckDiscGeo.rotateX(-Math.PI / 2);
 
-      // Build clean Matterport floor sweep rings inside the room (from baked virtualSweeps, or spaced interior nodes)
+      // Rule 2 & 3: Raycast floor hotspots onto the invisible LiDAR mesh floor at each pruned viewpoint (x, z)
+      const downRay = new THREE.Raycaster();
+      const downDir = new THREE.Vector3(0, -1, 0);
+      const floorMeshes = [];
+      if (modelRoot) modelRoot.traverse((o) => { if (o.isMesh && o.visible) floorMeshes.push(o); });
+      function raycastFloorY(x, z) {
+        if (!floorMeshes.length || modelBox.isEmpty()) return floorY;
+        downRay.set(new THREE.Vector3(x, modelBox.max.y - 0.05, z), downDir);
+        const hits = downRay.intersectObjects(floorMeshes, false);
+        for (let i = hits.length - 1; i >= 0; i--) {
+          if (hits[i].point.y <= floorY + 0.45) return hits[i].point.y;
+        }
+        return floorY;
+      }
+
       let ringSpots = [];
       if (virtualSweeps.length > 0) {
         ringSpots = virtualSweeps.map((sw, idx) => ({ x: sw.pos[0], z: sw.pos[2], sweepIdx: idx, stationIdx: idx }));
+      } else if (photoNodes.length > 0 && photosManifestAligned) {
+        ringSpots = photoNodes.map((n, idx) => ({ x: n.pos[0], z: n.pos[2], sweepIdx: -1, stationIdx: idx }));
       } else if (!modelBox.isEmpty()) {
         const sz = new THREE.Vector3();
         modelBox.getSize(sz);
@@ -1762,31 +1836,32 @@
           { x: modelCenter.x, z: modelBox.min.z + insetZ },
           { x: modelCenter.x, z: modelBox.max.z - insetZ }
         ];
-        // Keep only well-separated floor spots (>= 0.85m apart)
         pts.forEach((pt) => {
           const dup = ringSpots.some((e) => Math.hypot(e.x - pt.x, e.z - pt.z) < 0.85);
-          if (!dup) ringSpots.push({ x: pt.x, z: pt.z, sweepIdx: -1, stationIdx: ringSpots.length });
+          if (!dup) ringSpots.push({ x: pt.x, z: pt.z, sweepIdx: -1, stationIdx: -1 });
         });
       }
 
       ringSpots.forEach((spot, idx) => {
+        const fy = raycastFloorY(spot.x, spot.z);
         const g = new THREE.Group();
         const r = new THREE.Mesh(
           puckRingGeo,
-          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthTest: false })
+          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthTest: false })
         );
         const d = new THREE.Mesh(
           puckDiscGeo,
-          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.14, depthTest: false })
+          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.16, depthTest: false })
         );
-        r.userData = { sweepIdx: spot.sweepIdx, stationIdx: idx, floorSpot: new THREE.Vector3(spot.x, floorY, spot.z) };
-        d.userData = { sweepIdx: spot.sweepIdx, stationIdx: idx, floorSpot: new THREE.Vector3(spot.x, floorY, spot.z) };
+        const ud = { sweepIdx: spot.sweepIdx, stationIdx: spot.stationIdx, floorSpot: new THREE.Vector3(spot.x, fy, spot.z) };
+        r.userData = ud;
+        d.userData = ud;
         g.add(d, r);
-        g.position.set(spot.x, floorY + 0.025, spot.z);
+        g.position.set(spot.x, fy + 0.022, spot.z);
         g.renderOrder = 950;
         stationPucksGroup.add(g);
       });
-      stationPucksGroup.visible = false;
+      stationPucksGroup.visible = (viewMode === 'inside' && !measureMode && ringSpots.length > 1);
       if (!photoNodes.length) {
         buildPhoto360Dome();
         return;
@@ -1856,17 +1931,30 @@
 
     function jumpToStation(idx, smooth = true) {
       if (idx < 0 || idx >= photoNodes.length) return;
+      const prevIdx = (activeStationIdx >= 0 && activeStationIdx < photoNodes.length) ? activeStationIdx : idx;
       const n = photoNodes[idx];
       const rawPos = new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]).add(photoPosOffset);
-      const pos = clampInsideBounds(new THREE.Vector3(rawPos.x, floorY + 1.50, rawPos.z));
-      const fwd = new THREE.Vector3(n.forward[0], n.forward[1] * 0.35, n.forward[2]).normalize();
+      const pos = photosManifestAligned
+        ? rawPos.clone()
+        : clampInsideBounds(new THREE.Vector3(rawPos.x, floorY + 1.50, rawPos.z));
+      const fwd = new THREE.Vector3(n.forward[0], n.forward[1], n.forward[2]).normalize();
       const targetYaw = Math.atan2(fwd.x, -fwd.z);
       const targetPitch = Math.max(-0.9, Math.min(0.9, Math.asin(Math.max(-1, Math.min(1, fwd.y)))));
-      const targetFov = getPortraitWalkFov(62);
-      highlightStation(idx);
-      if (smooth) {
-        animateFirstPersonTo(pos, targetYaw, targetPitch, 680, targetFov);
+      const baseFov = (photosManifestAligned && n.fov) ? Math.min(82, Math.max(42, n.fov)) : 62;
+      const targetFov = getPortraitWalkFov(baseFov);
+
+      if (smooth && prevIdx !== idx) {
+        transitionFromIdx = prevIdx;
+        transitionToIdx = idx;
+        bindPhotoSlot(0, prevIdx);
+        bindPhotoSlot(1, idx);
+        livePhotoUniforms.uCrossfade.value = 0.0;
+        highlightStation(idx);
+        animateFirstPersonTo(pos, targetYaw, targetPitch, 500, targetFov);
       } else {
+        transitionFromIdx = -1;
+        transitionToIdx = -1;
+        highlightStation(idx);
         fpPos.copy(pos);
         fpYaw = targetYaw;
         fpPitch = targetPitch;
@@ -1874,6 +1962,11 @@
         camera.fov = targetFov;
         camera.updateProjectionMatrix();
         applyFirstPersonCamera();
+        if (photosManifestAligned) {
+          bindPhotoSlot(0, idx);
+          bindPhotoSlot(1, -1);
+          livePhotoUniforms.uCrossfade.value = 0.0;
+        }
       }
     }
 
@@ -1884,7 +1977,7 @@
       applyPresentationAndFurnishing();
       updateCeilingClipPlane();
       setActiveDock('btn-inside');
-      stationPucksGroup.visible = false;
+      stationPucksGroup.visible = (!measureMode && stationPucksGroup.children.length > 1);
       // Seed First-Person start from current camera so Orbit -> Walkthrough glides smoothly
       fpPos.copy(camera.position);
       const curD = new THREE.Vector3();
@@ -2652,7 +2745,9 @@
           if (ud.sweepIdx >= 0 && ud.sweepIdx < virtualSweeps.length) {
             const sw = virtualSweeps[ud.sweepIdx];
             activateVirtualSweep(ud.sweepIdx);
-            animateFirstPersonTo(new THREE.Vector3(sw.pos[0], sw.pos[1], sw.pos[2]), fpYaw, fpPitch, 560, 64);
+            animateFirstPersonTo(new THREE.Vector3(sw.pos[0], sw.pos[1], sw.pos[2]), fpYaw, fpPitch, 500, getPortraitWalkFov(64));
+          } else if (ud.stationIdx >= 0 && ud.stationIdx < photoNodes.length && photosManifestAligned) {
+            jumpToStation(ud.stationIdx, true);
           } else {
             glideToFloorPoint(ud.floorSpot);
           }
@@ -3157,15 +3252,15 @@
                 shader.fragmentShader = shader.fragmentShader
                   .replace('#include <common>', `#include <common>
                     uniform float uLiveMix;
+                    uniform float uWalkthroughPhotoOnly;
+                    uniform float uCrossfade;
                     uniform sampler2D uLivePhoto0, uLiveDepth0; uniform float uSlotOn0, uPhotoTanH0, uPhotoTanV0;
                     uniform vec3 uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0;
                     uniform sampler2D uLivePhoto1, uLiveDepth1; uniform float uSlotOn1, uPhotoTanH1, uPhotoTanV1;
                     uniform vec3 uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1;
-                    uniform sampler2D uLivePhoto2, uLiveDepth2; uniform float uSlotOn2, uPhotoTanH2, uPhotoTanV2;
-                    uniform vec3 uPhotoPos2, uPhotoFwd2, uPhotoRight2, uPhotoUp2;
                     varying vec3 vPhantoWPos;
                     varying vec3 vPhantoWNorm;
-                    vec4 evalProjectiveCam(
+                    vec4 evalSinglePhoto(
                       sampler2D pTex, sampler2D dTex, float on,
                       vec3 cPos, vec3 cFwd, vec3 cRight, vec3 cUp, float tanH, float tanV,
                       vec3 wPos, vec3 wNorm
@@ -3173,36 +3268,38 @@
                       if (on < 0.5) return vec4(0.0);
                       vec3 d = wPos - cPos;
                       float z = dot(d, cFwd);
-                      if (z <= 0.14 || z > 18.0) return vec4(0.0);
-                      vec3 toCam = normalize(-d);
-                      float facing = dot(wNorm, toCam);
-                      if (facing <= 0.22) return vec4(0.0);
+                      if (z <= 0.14 || z > 20.0) return vec4(0.0);
+                      float facing = dot(wNorm, normalize(-d));
+                      if (facing <= 0.10) return vec4(0.0);
                       float px = dot(d, cRight) / (z * tanH);
                       float py = dot(d, cUp) / (z * tanV);
                       vec2 puv = vec2(px * 0.5 + 0.5, py * 0.5 + 0.5);
                       if (puv.x <= 0.0 || puv.x >= 1.0 || puv.y <= 0.0 || puv.y >= 1.0) return vec4(0.0);
-                      // GPU Depth-Occlusion Check (prevents projecting through walls!)
                       vec2 dz = texture2D(dTex, puv).rg;
                       float occluderZ = (dz.r + dz.g / 255.0) * 25.0;
                       if (z > occluderZ + 0.09) return vec4(0.0);
-                      float fx = smoothstep(0.0, 0.11, puv.x) * smoothstep(0.0, 0.11, 1.0 - puv.x);
-                      float fy = smoothstep(0.0, 0.11, puv.y) * smoothstep(0.0, 0.11, 1.0 - puv.y);
-                      float angleW = pow(smoothstep(0.22, 0.72, facing), 1.6);
-                      float distW = 1.0 / (0.65 + 0.25 * z * z);
-                      float w = fx * fy * angleW * distW;
-                      return vec4(texture2D(pTex, puv).rgb * w, w);
+                      float fx = smoothstep(0.0, 0.035, puv.x) * smoothstep(0.0, 0.035, 1.0 - puv.x);
+                      float fy = smoothstep(0.0, 0.035, puv.y) * smoothstep(0.0, 0.035, 1.0 - puv.y);
+                      return vec4(texture2D(pTex, puv).rgb, fx * fy);
                     }`)
                   .replace('#include <map_fragment>', `#include <map_fragment>
-                    if (uLiveMix > 0.01) {
+                    if (uWalkthroughPhotoOnly > 0.5) {
+                      // Rule 1 & 2: Completely hide raw LiDAR baked texture in Walkthrough; render ONLY Photo A (100%)
+                      // at rest, or smooth depth-aware crossfade Photo A -> Photo B during hotspot transitions.
                       vec3 wn = normalize(vPhantoWNorm);
-                      vec4 s0 = evalProjectiveCam(uLivePhoto0, uLiveDepth0, uSlotOn0, uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0, uPhotoTanH0, uPhotoTanV0, vPhantoWPos, wn);
-                      vec4 s1 = evalProjectiveCam(uLivePhoto1, uLiveDepth1, uSlotOn1, uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1, uPhotoTanH1, uPhotoTanV1, vPhantoWPos, wn);
-                      vec4 s2 = evalProjectiveCam(uLivePhoto2, uLiveDepth2, uSlotOn2, uPhotoPos2, uPhotoFwd2, uPhotoRight2, uPhotoUp2, uPhotoTanH2, uPhotoTanV2, vPhantoWPos, wn);
-                      float wSum = s0.a + s1.a + s2.a;
-                      if (wSum > 0.001) {
-                        vec3 projCol = (s0.rgb + s1.rgb + s2.rgb) / wSum;
-                        float blend = clamp(wSum * 2.2, 0.0, 1.0) * uLiveMix;
-                        diffuseColor.rgb = mix(diffuseColor.rgb, projCol, blend);
+                      vec4 a = evalSinglePhoto(uLivePhoto0, uLiveDepth0, uSlotOn0, uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0, uPhotoTanH0, uPhotoTanV0, vPhantoWPos, wn);
+                      vec4 b = (uCrossfade > 0.001)
+                        ? evalSinglePhoto(uLivePhoto1, uLiveDepth1, uSlotOn1, uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1, uPhotoTanH1, uPhotoTanV1, vPhantoWPos, wn)
+                        : vec4(0.0);
+                      float wA = a.a * (1.0 - uCrossfade);
+                      float wB = b.a * uCrossfade;
+                      float wTot = wA + wB;
+                      vec3 neutralInterior = vec3(0.84, 0.83, 0.81);
+                      if (wTot > 0.001) {
+                        vec3 photoCol = (a.rgb * wA + b.rgb * wB) / wTot;
+                        diffuseColor.rgb = mix(neutralInterior, photoCol, clamp(wTot, 0.0, 1.0));
+                      } else {
+                        diffuseColor.rgb = neutralInterior;
                       }
                     }`);              };
               photoMaterials.push(basic);
@@ -3250,12 +3347,16 @@
           ov.style.opacity = '0';
           setTimeout(() => { ov.style.display = 'none'; }, 260);
 
-          // Hydrate photo pack asynchronously without blocking 3D reveal
+          // Hydrate & prune keyframes (<=15° pitch, >=0.8m wall clearance, 1.25m spacing) once mesh is ready
           photoPackPromise.then(() => {
             if (photoNodes.length) {
+              if (!prunedRawKeyframesDone) {
+                photoNodes = pruneWalkthroughKeyframes(photoNodes);
+                prunedRawKeyframesDone = true;
+              }
               buildWalkthroughBackdropShell();
-          buildStationPucks();
-              if (viewMode === 'inside' && activeStationIdx < 0) jumpToStation(0, false);
+              buildStationPucks();
+              if (viewMode === 'inside') jumpToStation(0, false);
             }
           });
         },
@@ -3443,6 +3544,14 @@
         if (t >= 1) {
           const wasOrbit = !camAnim.isFirstPerson;
           camAnim = null;
+          if (transitionToIdx >= 0) {
+            const lockedIdx = transitionToIdx;
+            transitionFromIdx = -1;
+            transitionToIdx = -1;
+            bindPhotoSlot(0, lockedIdx);
+            bindPhotoSlot(1, -1);
+            livePhotoUniforms.uCrossfade.value = 0.0;
+          }
           if (wasOrbit) controls.update();
         }
       }
