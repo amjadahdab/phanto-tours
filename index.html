@@ -729,8 +729,7 @@
         <div class="obj-sec-head">
           <span class="layer-sec-label" id="lbl-objects-count" style="padding:0;">OBJECTS (0)</span>
           <span style="flex:1;"></span>
-          <button class="obj-hdr-pill def" id="btn-layers-default" title="Back to Default Objects">↺ Default</button>
-          <button class="obj-hdr-pill add" id="btn-layers-add" title="Add Object to Layer">+ Add</button>
+          <button class="obj-hdr-pill def" id="btn-layers-default" title="Show All Objects">↺ Show All</button>
         </div>
         <div id="layers-objects-list"></div>
       </div>
@@ -762,57 +761,6 @@
 
   <div id="fp3d-dims-pill"></div>
 
-  <!-- Phanto Add-Object 3D Staging Drawer (+0 MB Procedural Furniture) -->
-  <div class="popover" id="objects-popover">
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <div class="pop-title" id="lbl-add-objects">Ajouter un objet 3D</div>
-      <button class="top-btn" id="btn-obj-clear-all" style="padding:3px 9px;font-size:10px;display:none;">Effacer tout</button>
-    </div>
-    <div class="obj-grid">
-      <button class="obj-card" data-addobj="sofa">
-        <svg viewBox="0 0 24 24"><path d="M4 11V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3"/><path d="M2 11h20v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5z"/><path d="M5 18v2M19 18v2"/></svg>
-        <span>Sofa</span>
-      </button>
-      <button class="obj-card" data-addobj="bed">
-        <svg viewBox="0 0 24 24"><path d="M3 7v11M21 7v11M3 13h18M5 10h5v3H5zM14 10h5v3h-5zM3 18h18"/></svg>
-        <span>Bed</span>
-      </button>
-      <button class="obj-card" data-addobj="dining">
-        <svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="4" rx="1"/><path d="M6 12v7M18 12v7"/></svg>
-        <span>Table</span>
-      </button>
-      <button class="obj-card" data-addobj="coffee">
-        <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="3" rx="1"/><path d="M7 14v5M17 14v5"/></svg>
-        <span>Coffee</span>
-      </button>
-      <button class="obj-card" data-addobj="tvstand">
-        <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="9" rx="1"/><path d="M3 16h18v3H3z"/></svg>
-        <span>TV Unit</span>
-      </button>
-      <button class="obj-card" data-addobj="desk">
-        <svg viewBox="0 0 24 24"><path d="M3 9h18v3H3zM5 12v7M19 12v7M14 12v4h5"/></svg>
-        <span>Desk</span>
-      </button>
-      <button class="obj-card" data-addobj="chair">
-        <svg viewBox="0 0 24 24"><path d="M6 12V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6"/><path d="M4 12h16v4H4zM6 16v4M18 16v4"/></svg>
-        <span>Chair</span>
-      </button>
-      <button class="obj-card" data-addobj="plant">
-        <svg viewBox="0 0 24 24"><path d="M8 14h8l-1 6H9l-1-6z"/><path d="M12 14V6M12 10c-3 0-5-2-5-4 3 0 5 1.5 5 4zM12 8c3 0 5-2 5-4-3 0-5 1.5-5 4z"/></svg>
-        <span>Plant</span>
-      </button>
-    </div>
-  </div>
-
-  <!-- Selected 3D Object Floating Control Bar -->
-  <div id="obj-edit-bar">
-    <span id="obj-edit-name">Sofa</span>
-    <button class="obj-act-btn" id="btn-obj-rot">↻ 45°</button>
-    <button class="obj-act-btn" id="btn-obj-sm">−</button>
-    <button class="obj-act-btn" id="btn-obj-lg">+</button>
-    <button class="obj-act-btn danger" id="btn-obj-del">✕</button>
-  </div>
-
   <div id="oaciq-banner"></div>
 
   <!-- Phanto iOS Floating Bottom Capsule Dock (Ruler | Objects | Lighting 5000K | Floorplan | Tour) -->
@@ -823,18 +771,7 @@
       </div>
       <span class="dock-label" id="lbl-measure">Ruler</span>
     </button>
-    <button class="dock-item" id="btn-objects">
-      <div class="dock-tile">
-        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="4" stroke-opacity="0.35"/></svg>
-      </div>
-      <span class="dock-label" id="lbl-objects">Objects</span>
-    </button>
-    <button class="dock-item" id="btn-autoplay" style="display:none;">
-      <div class="dock-tile">
-        <svg id="play-icon" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
-      </div>
-      <span class="dock-label">Tour</span>
-    </button>
+
     <button class="dock-item" id="btn-light">
       <span class="dock-badge" id="light-badge-kelvin">5000K</span>
       <div class="dock-tile">
@@ -1820,8 +1757,7 @@
       if (!autoTourPlaying) return;
       autoTourPlaying = false;
       clearTimeout(autoTourTimer);
-      document.getElementById('btn-autoplay').classList.remove('active');
-      document.getElementById('play-icon').innerHTML = '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/>';
+
     }
 
     function buildStationPucks() {
@@ -1896,7 +1832,6 @@
         reel.appendChild(div);
       });
       document.getElementById('btn-photos').style.display = 'inline-flex';
-      document.getElementById('btn-autoplay').style.display = 'inline-flex';
       buildPhoto360Dome();
     }
 
@@ -2124,21 +2059,6 @@
         scheduleNextAutoTourStep();
       }, 2800);
     }
-    document.getElementById('btn-autoplay').onclick = () => {
-      if (!photoNodes.length) return;
-      if (autoTourPlaying) {
-        stopAutoTour();
-        showToast(i18n[lang].autoTourOff, 1800);
-      } else {
-        autoTourPlaying = true;
-        document.getElementById('btn-autoplay').classList.add('active');
-        document.getElementById('play-icon').innerHTML = '<rect x="6" y="5" width="4" height="14" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" fill="currentColor" stroke="none"/>';
-        if (viewMode !== 'inside') enterInside(true, Math.max(0, activeStationIdx));
-        showToast(i18n[lang].autoTourOn, 2200);
-        scheduleNextAutoTourStep();
-      }
-    };
-
     // Keyboard WASD / Arrow walking in Inside mode
     const keysDown = new Set();
     window.addEventListener('keydown', (e) => keysDown.add(e.key.toLowerCase()));
@@ -2501,25 +2421,6 @@
       if (fpDraggingLook) { fpYawVel = 0; fpPitchVel = 0; camAnim = null; }
       walkCursor.visible = false;
       closePopovers();
-
-      // 1. Check staged 3D furniture selection/drag first
-      if (!measureMode && (stagedObjects.length || (archFP3DGroup.visible && archFP3DFurnitureGroup.children.length))) {
-        const rect = renderer.domElement.getBoundingClientRect();
-        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        raycaster.setFromCamera(pointer, camera);
-        const editTargets = [...stagedObjectsGroup.children];
-        if (archFP3DGroup.visible && archFP3DFurnitureGroup.visible) editTargets.push(...archFP3DFurnitureGroup.children);
-        const hits = raycaster.intersectObjects(editTargets, true);
-        if (hits.length && hits[0].object.userData.stagedRoot) {
-          selectedStagedObj = hits[0].object.userData.stagedRoot;
-          draggingStagedObj = true;
-          controls.enabled = false;
-          floorDragPlane.constant = -floorY;
-          syncStagedUI();
-          return;
-        }
-      }
 
       // 2. Phanto Measure Mode: Press & Hold (~190ms) to:
       //    (a) Grab & Reposition ANY existing measurement endpoint (A or B) across 3D surfaces
@@ -2933,62 +2834,13 @@
       return g;
     }
 
-    function syncStagedUI() {
-      const clearBtn = document.getElementById('btn-obj-clear-all');
-      if (clearBtn) clearBtn.style.display = stagedObjects.length ? 'inline-block' : 'none';
-      const ob = document.getElementById('oaciq-banner');
-      if (stagedObjects.length > 0 && ob) {
-        ob.textContent = i18n[lang].stagedNotice;
-        ob.style.display = 'block';
-      } else if (ob && !(tourCfg && tourCfg.is_virtually_staged)) {
-        ob.style.display = 'none';
-      }
-      const bar = document.getElementById('obj-edit-bar');
-      if (selectedStagedObj) {
-        selectRingMesh.visible = true;
-        selectRingMesh.position.set(selectedStagedObj.position.x, floorY + 0.014, selectedStagedObj.position.z);
-        const r = (selectedStagedObj.userData.radius || 0.65) * selectedStagedObj.scale.x;
-        selectRingMesh.scale.setScalar(r / 0.5);
-        document.getElementById('obj-edit-name').textContent = selectedStagedObj.userData.label || 'Object';
-        bar.style.display = 'flex';
-      } else {
-        selectRingMesh.visible = false;
-        bar.style.display = 'none';
-      }
-    }
-
-    function spawnStagedObject(type) {
-      if (!modelRoot) return;
-      const obj = createProceduralFurniture(type);
-      let spawnPos = new THREE.Vector3(modelCenter.x, floorY, modelCenter.z);
-      if (viewMode === 'inside') {
-        const fwd = new THREE.Vector3();
-        camera.getWorldDirection(fwd);
-        fwd.y = 0;
-        if (fwd.lengthSq() > 1e-4) {
-          fwd.normalize();
-          spawnPos = clampInsideBounds(camera.position.clone().addScaledVector(fwd, 1.8));
-          spawnPos.y = floorY;
-          obj.rotation.y = Math.atan2(-fwd.x, -fwd.z);
-        }
-      }
-      obj.position.copy(spawnPos);
-      stagedObjectsGroup.add(obj);
-      stagedObjects.push(obj);
-      selectedStagedObj = obj;
-      closePopovers();
-      syncStagedUI();
-      if (typeof renderLayersObjectsList === 'function') renderLayersObjectsList();
-      showToast(lang === 'fr' ? `${obj.userData.label} ajouté · Glissez pour déplacer` : `${obj.userData.label} placed · Drag to move`, 2400);
-    }
+    function syncStagedUI() { selectRingMesh.visible = false; }
 
     function closePopovers() {
       document.getElementById('mode-popover').style.display = 'none';
       document.getElementById('lighting-popover').style.display = 'none';
-      document.getElementById('objects-popover').style.display = 'none';
       document.getElementById('btn-modes').classList.remove('active');
       document.getElementById('btn-light').classList.remove('active');
-      document.getElementById('btn-objects').classList.remove('active');
     }
 
     function refreshMetaPill() {
@@ -3475,38 +3327,21 @@
       if (countEl) countEl.textContent = `OBJECTS (${objs.length})`;
 
       if (!objs.length) {
-        listEl.innerHTML = `
-          <div class="obj-empty-box">
-            <p>No 3D objects placed</p>
-            <div class="obj-empty-links">
-              <button id="btn-empty-add" style="color:#1e6bf1;">Add from catalog</button>
-              <button id="btn-empty-default" style="color:#171614;">Back to default</button>
-            </div>
-          </div>`;
-        const aBtn = document.getElementById('btn-empty-add');
-        const dBtn = document.getElementById('btn-empty-default');
-        if (aBtn) aBtn.onclick = () => {
-          closePopovers();
-          document.getElementById('objects-popover').style.display = 'flex';
-          document.getElementById('btn-objects').classList.add('active');
-        };
-        if (dBtn) dBtn.onclick = () => resetLayerObjectsToDefault();
+        listEl.innerHTML = `<div class="obj-empty-box"><p>${lang === 'fr' ? 'Aucun objet 3D dans ce plan' : 'No 3D objects in this floorplan'}</p></div>`;
         return;
       }
 
       listEl.innerHTML = '';
       objs.forEach((obj) => {
-        const isSel = (selectedStagedObj === obj);
         const isVis = obj.visible !== false;
         const row = document.createElement('div');
-        row.className = `eye-row${isSel ? ' selected' : ''}${isVis ? '' : ' is-hidden'}`;
+        row.className = `eye-row${isVis ? '' : ' is-hidden'}`;
 
         const nameBtn = document.createElement('button');
         nameBtn.className = 'eye-row-title';
         nameBtn.textContent = obj.userData.label || 'Object';
         nameBtn.onclick = () => {
-          selectedStagedObj = (selectedStagedObj === obj) ? null : obj;
-          syncStagedUI();
+          obj.visible = !isVis;
           renderLayersObjectsList();
         };
 
@@ -3517,42 +3352,22 @@
         eyeBtn.onclick = (e) => {
           e.stopPropagation();
           obj.visible = !isVis;
-          if (!obj.visible && selectedStagedObj === obj) { selectedStagedObj = null; syncStagedUI(); }
           renderLayersObjectsList();
         };
 
-        const delBtn = document.createElement('button');
-        delBtn.className = 'eye-btn off';
-        delBtn.innerHTML = '<svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-        delBtn.title = 'Remove object';
-        delBtn.onclick = (e) => {
-          e.stopPropagation();
-          if (obj.parent) obj.parent.remove(obj);
-          const idx = stagedObjects.indexOf(obj);
-          if (idx >= 0) stagedObjects.splice(idx, 1);
-          if (selectedStagedObj === obj) { selectedStagedObj = null; syncStagedUI(); }
-          renderLayersObjectsList();
-        };
-
-        row.append(nameBtn, eyeBtn, delBtn);
+        row.append(nameBtn, eyeBtn);
         listEl.appendChild(row);
       });
     }
 
     function resetLayerObjectsToDefault() {
-      while (stagedObjects.length) stagedObjectsGroup.remove(stagedObjects.pop());
-      selectedStagedObj = null;
-      if (realFloorPlanData) {
-        buildRealFloorPlan3DFromAppJSON(realFloorPlanData);
-      }
+      archFP3DFurnitureGroup.children.forEach((o) => { o.visible = true; });
       archWallsVisible = true;
       archFloorOnlyActive = false;
       furnishingMode = 'furnished';
       applyPresentationAndFurnishing();
-      syncStagedUI();
       syncArchitectureEyeRows();
       renderLayersObjectsList();
-      showToast(lang === 'fr' ? 'Objets restaurés par défaut' : 'Restored default objects', 2000);
     }
 
     document.getElementById('btn-layers-done').onclick = () => closePopovers();
@@ -3601,11 +3416,7 @@
     document.getElementById('btn-arch-walkpath-lbl').onclick = toggleWalkPathAction;
 
     document.getElementById('btn-layers-default').onclick = resetLayerObjectsToDefault;
-    document.getElementById('btn-layers-add').onclick = () => {
-      closePopovers();
-      document.getElementById('objects-popover').style.display = 'flex';
-      document.getElementById('btn-objects').classList.add('active');
-    };
+
     syncArchitectureEyeRows();
     renderLayersObjectsList();
     document.getElementById('cut-height-slider').oninput = (e) => {
@@ -3613,50 +3424,6 @@
       ceilingCutRatio = pct / 100;
       document.getElementById('val-cut-height').textContent = `${pct}%`;
       updateCeilingClipPlane();
-    };
-
-    document.getElementById('btn-objects').onclick = (e) => {
-      e.stopPropagation();
-      const pop = document.getElementById('objects-popover');
-      const open = pop.style.display === 'flex';
-      closePopovers();
-      if (!open) {
-        selectedStagedObj = null; syncStagedUI();
-        pop.style.display = 'flex';
-        document.getElementById('btn-objects').classList.add('active');
-      }
-    };
-    document.querySelectorAll('[data-addobj]').forEach(b => {
-      b.onclick = () => spawnStagedObject(b.dataset.addobj);
-    });
-    document.getElementById('btn-obj-rot').onclick = () => {
-      if (!selectedStagedObj) return;
-      selectedStagedObj.rotation.y += Math.PI / 4;
-    };
-    document.getElementById('btn-obj-sm').onclick = () => {
-      if (!selectedStagedObj) return;
-      selectedStagedObj.scale.multiplyScalar(0.88);
-      syncStagedUI();
-    };
-    document.getElementById('btn-obj-lg').onclick = () => {
-      if (!selectedStagedObj) return;
-      selectedStagedObj.scale.multiplyScalar(1.14);
-      syncStagedUI();
-    };
-    document.getElementById('btn-obj-del').onclick = () => {
-      if (!selectedStagedObj) return;
-      if (selectedStagedObj.parent) selectedStagedObj.parent.remove(selectedStagedObj);
-      const idx = stagedObjects.indexOf(selectedStagedObj);
-      if (idx >= 0) stagedObjects.splice(idx, 1);
-      selectedStagedObj = null;
-      syncStagedUI();
-    };
-    document.getElementById('btn-obj-clear-all').onclick = () => {
-      while (stagedObjects.length) stagedObjectsGroup.remove(stagedObjects.pop());
-      selectedStagedObj = null;
-      closePopovers();
-      syncStagedUI();
-      if (typeof renderLayersObjectsList === 'function') renderLayersObjectsList();
     };
 
     document.getElementById('btn-light').onclick = (e) => {
