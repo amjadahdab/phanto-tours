@@ -932,6 +932,88 @@
     const container = document.getElementById('canvas-container');
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xf3f0ea);
+    let walkthroughBackdropBox = null;
+
+    function buildWalkthroughBackdropShell() {
+      if (walkthroughBackdropBox) { scene.remove(walkthroughBackdropBox); walkthroughBackdropBox = null; }
+      if (!modelRoot || modelBox.isEmpty()) return;
+      const sz = new THREE.Vector3();
+      modelBox.getSize(sz);
+      const geo = new THREE.BoxGeometry(sz.x + 0.08, sz.y + 0.08, sz.z + 0.08);
+      // Warm neutral interior wall/floor base color + exact same 3-camera projective photo shader!
+      // When aligned photos exist, real photo pixels paint seamlessly across any missing floor/wall hole!
+      const wallTone = new THREE.Color(0xc9c2b8);
+      const floorTone = new THREE.Color(0x9b7e5c);
+      const ceilTone = new THREE.Color(0xdad6ce);
+      const makeFaceMat = (baseCol) => {
+        const m = new THREE.MeshBasicMaterial({ color: baseCol, side: THREE.BackSide, depthWrite: true });
+        m.onBeforeCompile = (shader) => {
+          Object.assign(shader.uniforms, livePhotoUniforms);
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', `#include <common>
+              varying vec3 vPhantoWPos;
+              varying vec3 vPhantoWNorm;`)
+            .replace('#include <begin_vertex>', `#include <begin_vertex>
+              vec4 pw = modelMatrix * vec4(transformed, 1.0);
+              vPhantoWPos = pw.xyz;
+              vPhantoWNorm = normalize(-mat3(modelMatrix) * normal);`);
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>
+              uniform float uLiveMix;
+              uniform sampler2D uLivePhoto0, uLiveDepth0; uniform float uSlotOn0, uPhotoTanH0, uPhotoTanV0;
+              uniform vec3 uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0;
+              uniform sampler2D uLivePhoto1, uLiveDepth1; uniform float uSlotOn1, uPhotoTanH1, uPhotoTanV1;
+              uniform vec3 uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1;
+              uniform sampler2D uLivePhoto2, uLiveDepth2; uniform float uSlotOn2, uPhotoTanH2, uPhotoTanV2;
+              uniform vec3 uPhotoPos2, uPhotoFwd2, uPhotoRight2, uPhotoUp2;
+              varying vec3 vPhantoWPos;
+              varying vec3 vPhantoWNorm;
+              vec4 evalBackdropCam(
+                sampler2D pTex, float on,
+                vec3 cPos, vec3 cFwd, vec3 cRight, vec3 cUp, float tanH, float tanV,
+                vec3 wPos, vec3 wNorm
+              ) {
+                if (on < 0.5) return vec4(0.0);
+                vec3 d = wPos - cPos;
+                float z = dot(d, cFwd);
+                if (z <= 0.14 || z > 20.0) return vec4(0.0);
+                float facing = dot(wNorm, normalize(-d));
+                if (facing <= 0.15) return vec4(0.0);
+                float px = dot(d, cRight) / (z * tanH);
+                float py = dot(d, cUp) / (z * tanV);
+                vec2 puv = vec2(px * 0.5 + 0.5, py * 0.5 + 0.5);
+                if (puv.x <= 0.0 || puv.x >= 1.0 || puv.y <= 0.0 || puv.y >= 1.0) return vec4(0.0);
+                float fx = smoothstep(0.0, 0.12, puv.x) * smoothstep(0.0, 0.12, 1.0 - puv.x);
+                float fy = smoothstep(0.0, 0.12, puv.y) * smoothstep(0.0, 0.12, 1.0 - puv.y);
+                float w = fx * fy * pow(facing, 1.4);
+                return vec4(texture2D(pTex, puv).rgb * w, w);
+              }`)
+            .replace('#include <map_fragment>', `#include <map_fragment>
+              if (uLiveMix > 0.01) {
+                vec3 wn = normalize(vPhantoWNorm);
+                vec4 s0 = evalBackdropCam(uLivePhoto0, uSlotOn0, uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0, uPhotoTanH0, uPhotoTanV0, vPhantoWPos, wn);
+                vec4 s1 = evalBackdropCam(uLivePhoto1, uSlotOn1, uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1, uPhotoTanH1, uPhotoTanV1, vPhantoWPos, wn);
+                vec4 s2 = evalBackdropCam(uLivePhoto2, uSlotOn2, uPhotoPos2, uPhotoFwd2, uPhotoRight2, uPhotoUp2, uPhotoTanH2, uPhotoTanV2, vPhantoWPos, wn);
+                float wSum = s0.a + s1.a + s2.a;
+                if (wSum > 0.001) {
+                  diffuseColor.rgb = mix(diffuseColor.rgb, (s0.rgb + s1.rgb + s2.rgb) / wSum, clamp(wSum * 2.5, 0.0, 1.0) * uLiveMix);
+                }
+              }`);
+        };
+        return m;
+      };
+      // BoxGeometry material order: +X, -X, +Y (ceiling), -Y (floor), +Z, -Z
+      const mats = [
+        makeFaceMat(wallTone), makeFaceMat(wallTone),
+        makeFaceMat(ceilTone), makeFaceMat(floorTone),
+        makeFaceMat(wallTone), makeFaceMat(wallTone)
+      ];
+      walkthroughBackdropBox = new THREE.Mesh(geo, mats);
+      walkthroughBackdropBox.position.copy(modelCenter);
+      walkthroughBackdropBox.visible = false;
+      walkthroughBackdropBox.renderOrder = -10;
+      scene.add(walkthroughBackdropBox);
+    }
 
     const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.04, 250);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -1078,6 +1160,8 @@
       const prevRootVis = modelRoot.visible;
       const prevArchVis = archFP3DGroup.visible;
       const prevPanoVis = panoSphere.visible;
+      const prevBackVis = walkthroughBackdropBox ? walkthroughBackdropBox.visible : false;
+      if (walkthroughBackdropBox) walkthroughBackdropBox.visible = false;
       const prevStagedVis = stagedObjectsGroup.visible;
       const prevMeasureVis = measureGroup.visible;
 
@@ -1110,6 +1194,7 @@
       modelRoot.visible = prevRootVis;
       archFP3DGroup.visible = prevArchVis;
       panoSphere.visible = prevPanoVis;
+      if (walkthroughBackdropBox) walkthroughBackdropBox.visible = prevBackVis;
       stagedObjectsGroup.visible = prevStagedVis;
       measureGroup.visible = prevMeasureVis;
 
@@ -1749,7 +1834,9 @@
         const div = document.createElement('div');
         div.className = 'reel-thumb';
         div.dataset.idx = String(idx);
-        div.innerHTML = `<img src="${node.url}" loading="lazy" alt="Station ${idx + 1}" /><span class="reel-idx">${idx + 1}</span>`;
+        const isSideways = Array.isArray(node.up) && Math.abs(node.up[1]) < 0.42;
+        const rotStyle = isSideways ? 'transform:rotate(90deg) scale(1.36);' : '';
+        div.innerHTML = `<img src="${node.url}" loading="lazy" style="${rotStyle}" alt="Station ${idx + 1}" /><span class="reel-idx">${idx + 1}</span>`;
         div.onclick = () => {
           stopAutoTour();
           if (viewMode !== 'inside') enterInside(false, idx);
@@ -2867,7 +2954,12 @@
     function openPhotoLightbox(idx) {
       if (!photoNodes.length) return;
       pmIndex = (idx + photoNodes.length) % photoNodes.length;
-      document.getElementById('photo-modal-img').src = photoNodes[pmIndex].url;
+      const pNode = photoNodes[pmIndex];
+      const pmImg = document.getElementById('photo-modal-img');
+      pmImg.src = pNode.url;
+      const lbSideways = Array.isArray(pNode.up) && Math.abs(pNode.up[1]) < 0.42;
+      pmImg.style.transform = lbSideways ? 'rotate(90deg)' : 'none';
+      pmImg.style.maxHeight = lbSideways ? '62vh' : '76vh';
       document.getElementById('photo-modal-counter').textContent = `${pmIndex + 1} / ${photoNodes.length}`;
       document.getElementById('photo-modal').style.display = 'flex';
     }
@@ -2956,7 +3048,8 @@
           }
           if (Array.isArray(json.nodes) && json.nodes.length) {
             photoNodes = json.nodes;
-            buildStationPucks();
+            buildWalkthroughBackdropShell();
+          buildStationPucks();
           }
         }
       } catch (_) {}
@@ -3222,6 +3315,7 @@
           modelRadius = Math.max(2, size.length() * 0.55);
           floorY = modelBox.min.y;
 
+          buildWalkthroughBackdropShell();
           buildStationPucks();
           // Position camera & warm-compile GPU textures BEFORE hiding overlay (zero blank delay!)
           if (params.get('view') === 'dollhouse') enterDollhouse(false);
@@ -3244,7 +3338,8 @@
           // Hydrate photo pack asynchronously without blocking 3D reveal
           photoPackPromise.then(() => {
             if (photoNodes.length) {
-              buildStationPucks();
+              buildWalkthroughBackdropShell();
+          buildStationPucks();
               if (viewMode === 'inside' && activeStationIdx < 0) jumpToStation(0, false);
             }
           });
@@ -3464,11 +3559,13 @@
           fpPitchVel *= 0.88;
           applyFirstPersonCamera();
         }
+        if (walkthroughBackdropBox) walkthroughBackdropBox.visible = (presentationLayer === 'photoreal' && !measureMode && !panoSphere.visible);
         updateVirtualSweepPano(dt);
         if (!panoSphere.visible || panoAlpha < 0.95) updateGeometryLockedLivePhoto(dt);
       } else {
         panoSphere.visible = false;
         panoAlpha = 0.0;
+        if (walkthroughBackdropBox) walkthroughBackdropBox.visible = false;
         if (modelRoot && presentationLayer === 'photoreal') modelRoot.visible = true;
         controls.update();
         updateGeometryLockedLivePhoto(dt);
