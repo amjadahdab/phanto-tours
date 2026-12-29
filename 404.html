@@ -695,18 +695,6 @@
     </div>
   </div>
 
-  <!-- Lighting Popover -->
-  <div class="popover" id="lighting-popover">
-    <div class="pop-title" id="lbl-lighting">Éclairage</div>
-    <div class="seg-row">
-      <button class="seg-btn" data-kelvin="warm">3200K</button>
-      <button class="seg-btn active" data-kelvin="daylight">5000K</button>
-      <button class="seg-btn" data-kelvin="cool">6500K</button>
-    </div>
-    <label><span id="lbl-bright">Luminosité</span><span id="val-bright">105%</span></label>
-    <input type="range" id="lighting-slider" min="65" max="175" value="105" />
-  </div>
-
   <div id="toast-pill"></div>
 
   <div id="measure-bar">
@@ -731,13 +719,6 @@
       <span class="dock-label" id="lbl-measure">Ruler</span>
     </button>
 
-    <button class="dock-item" id="btn-light">
-      <span class="dock-badge" id="light-badge-kelvin">5000K</span>
-      <div class="dock-tile">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="14.31" y1="8" x2="20.05" y2="17.94"/><line x1="9.69" y1="8" x2="21.17" y2="8"/><line x1="7.38" y1="12" x2="13.12" y2="2.06"/><line x1="9.69" y1="16" x2="3.95" y2="6.06"/><line x1="14.31" y1="16" x2="2.83" y2="16"/><line x1="16.62" y1="12" x2="10.88" y2="21.94"/></svg>
-      </div>
-      <span class="dock-label">Lighting</span>
-    </button>
     <button class="dock-item" id="btn-floorplan">
       <div class="dock-tile">
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="14" y2="12"/><line x1="14" y1="3" x2="14" y2="21"/></svg>
@@ -859,8 +840,6 @@
       document.getElementById('lbl-floorplan').textContent = t.floorplan;
       document.getElementById('lbl-render-mode').textContent = t.renderMode;
       document.getElementById('layer-fp3d').textContent = t.fp3dLabel;
-      document.getElementById('lbl-lighting').textContent = t.lighting;
-      document.getElementById('lbl-bright').textContent = t.bright;
       document.getElementById('btn-m-undo').textContent = t.undo;
       document.getElementById('btn-m-clear').textContent = t.clear;
       document.getElementById('btn-lang').textContent = lang === 'fr' ? 'EN' : 'FR';
@@ -2802,9 +2781,7 @@
 
     function closePopovers() {
       document.getElementById('mode-popover').style.display = 'none';
-      document.getElementById('lighting-popover').style.display = 'none';
       document.getElementById('btn-modes').classList.remove('active');
-      document.getElementById('btn-light').classList.remove('active');
     }
 
     function refreshMetaPill() {
@@ -3317,23 +3294,6 @@
       renderLayersObjectsList();
     };
     renderLayersObjectsList();
-
-    document.getElementById('btn-light').onclick = (e) => {
-      e.stopPropagation();
-      const pop = document.getElementById('lighting-popover');
-      const open = pop.style.display === 'flex';
-      closePopovers();
-      if (!open) { pop.style.display = 'flex'; document.getElementById('btn-light').classList.add('active'); }
-    };
-    document.querySelectorAll('[data-kelvin]').forEach(b => {
-      b.onclick = () => setLightingKelvin(b.dataset.kelvin);
-    });
-    document.getElementById('lighting-slider').oninput = (e) => {
-      const v = Number(e.target.value);
-      renderer.toneMappingExposure = v / 100;
-      for (const dm of photo360Materials) dm.uniforms.uExposure.value = v / 100;
-      document.getElementById('val-bright').textContent = `${v}%`;
-    };
 
     document.getElementById('btn-fullscreen').onclick = () => {
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
