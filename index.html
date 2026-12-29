@@ -2080,8 +2080,17 @@
           return;
         }
       }
+      if (photosManifestAligned && photoNodes.length > 0) {
+        let bestIdx = -1, bestD = Infinity;
+        for (let i = 0; i < photoNodes.length; i++) {
+          const n = photoNodes[i];
+          const d = Math.hypot(n.pos[0] - hitPoint.x, n.pos[2] - hitPoint.z);
+          if (d < bestD) { bestD = d; bestIdx = i; }
+        }
+        if (bestIdx >= 0) { jumpToStation(bestIdx, true); return; }
+      }
       const destPos = clampInsideBounds(new THREE.Vector3(hitPoint.x, floorY + 1.52, hitPoint.z));
-      animateFirstPersonTo(destPos, fpYaw, fpPitch, 560, 64);
+      animateFirstPersonTo(destPos, fpYaw, fpPitch, 500, getPortraitWalkFov(64));
     }
 
     // Wheel / Trackpad & Two-Finger Pinch in Inside mode:
