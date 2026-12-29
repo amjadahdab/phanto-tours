@@ -1342,17 +1342,64 @@
       animateFirstPersonTo(destPos, fpYaw, fpPitch, 560, 68);
     }
 
-    // Mouse-wheel smooth step-walking in Inside mode (Matterport 3D glide feel)
+    // Wheel / Trackpad & Two-Finger Pinch in Inside mode:
+    //  • Scroll forward -> walk forward smoothly inside room
+    //  • Double zoom-out / strong pull-out (wheel or 2-finger pinch) -> pop OUT into 3D Dollhouse!
+    let zoomOutAccum = 0;
+    let lastZoomOutTime = 0;
     renderer.domElement.addEventListener('wheel', (e) => {
       if (viewMode !== 'inside' || measureMode || !modelRoot) return;
       e.preventDefault();
       stopAutoTour();
+      const now = performance.now();
+      if (e.deltaY > 0) {
+        if (now - lastZoomOutTime > 900) zoomOutAccum = 0;
+        lastZoomOutTime = now;
+        zoomOutAccum += Math.min(140, Math.abs(e.deltaY));
+        // Pinch-out (ctrlKey on macOS trackpad) or double scroll-out -> pop straight out to Dollhouse
+        if (e.ctrlKey ? zoomOutAccum >= 35 : zoomOutAccum >= 160) {
+          zoomOutAccum = 0;
+          enterDollhouse(true);
+          return;
+        }
+        // First gentle pull-back widens FOV slightly before popping out
+        const targetFov = Math.min(82, camera.fov + 4);
+        camera.fov = targetFov;
+        camera.updateProjectionMatrix();
+        return;
+      }
+      zoomOutAccum = 0;
       const fwd = new THREE.Vector3(Math.sin(fpYaw), 0, -Math.cos(fpYaw)).normalize();
-      const step = (e.deltaY < 0 ? 0.65 : -0.55);
-      const dest = clampInsideBounds(fpPos.clone().addScaledVector(fwd, step));
+      const dest = clampInsideBounds(fpPos.clone().addScaledVector(fwd, 0.65));
       dest.y = floorY + 1.52;
-      animateFirstPersonTo(dest, fpYaw, fpPitch, 320, camera.fov);
+      animateFirstPersonTo(dest, fpYaw, fpPitch, 320, 68);
     }, { passive: false });
+
+    // Two-finger touch pinch-out in Inside mode -> smoothly exit out to 3D Dollhouse
+    let pinchStartDist = 0;
+    renderer.domElement.addEventListener('touchstart', (e) => {
+      if (viewMode === 'inside' && !measureMode && e.touches.length === 2) {
+        fpDraggingLook = false;
+        pinchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    }, { passive: true });
+    renderer.domElement.addEventListener('touchmove', (e) => {
+      if (viewMode === 'inside' && !measureMode && e.touches.length === 2 && pinchStartDist > 10) {
+        const d = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        const ratio = d / pinchStartDist;
+        if (ratio < 0.74) {
+          pinchStartDist = 0;
+          enterDollhouse(true);
+        }
+      }
+    }, { passive: true });
+    renderer.domElement.addEventListener('touchend', () => { pinchStartDist = 0; }, { passive: true });
 
     // Auto-Tour Highlight Reel
     function scheduleNextAutoTourStep() {
@@ -1980,7 +2027,13 @@
 
       // 1. Raycast visible 3D LiDAR surface
       const hit = raycastVisibleSurface(e.clientX, e.clientY);
-      if (!hit) return;
+      if (!hit) {
+        // Pressing outside the room in Walkthrough or Floorplan 3D exits out to 3D Dollhouse
+        if (!measureMode && (viewMode === 'inside' || viewMode === 'topdown')) {
+          enterDollhouse(true);
+        }
+        return;
+      }
 
       if (measureMode) {
         const res = snapMeasurePoint(hit.point, hit.normal, pendingStart);
