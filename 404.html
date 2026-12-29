@@ -467,7 +467,7 @@
       </div>
       <span class="dock-label">Lighting</span>
     </button>
-    <button class="dock-item" id="btn-floorplan" style="display:none;">
+    <button class="dock-item" id="btn-floorplan">
       <div class="dock-tile">
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="14" y2="12"/><line x1="14" y1="3" x2="14" y2="21"/></svg>
       </div>
@@ -531,7 +531,7 @@
         bright: 'Luminosité',
         undo: 'Annuler',
         clear: 'Effacer',
-        walkHint: 'Touchez un cercle au sol pour avancer · Glissez pour regarder à 360°',
+        walkHint: 'Touchez le sol ou défilez pour marcher · Glissez pour regarder à 360°',
         tapFirst: 'Pointez une surface et cliquez pour le point A',
         tapSecond: 'Visez le point B sur la surface pour mesurer',
         copied: 'Lien de visite copié!',
@@ -556,7 +556,7 @@
         bright: 'Brightness',
         undo: 'Undo',
         clear: 'Clear',
-        walkHint: 'Tap any floor ring to move · Drag to look 360°',
+        walkHint: 'Tap the floor or scroll to walk · Drag to look 360°',
         tapFirst: 'Aim at any surface & tap for Point A',
         tapSecond: 'Aim at Point B on the surface to measure',
         copied: 'Tour link copied!',
@@ -758,7 +758,7 @@
         g.renderOrder = 950;
         stationPucksGroup.add(g);
       });
-      stationPucksGroup.visible = (viewMode === 'inside');
+      stationPucksGroup.visible = false;
 
       // Populate Photo Reel Strip
       const reel = document.getElementById('photo-reel-bar');
@@ -815,13 +815,14 @@
       ceilingCutActive = false;
       updateCeilingClipPlane();
       setActiveDock('btn-inside');
-      stationPucksGroup.visible = true;
+      stationPucksGroup.visible = false;
       controls.enablePan = false;
+      controls.enableZoom = false;
       controls.minDistance = 0.01;
-      controls.maxDistance = 0.35;
+      controls.maxDistance = 0.25;
       controls.maxPolarAngle = Math.PI * 0.92;
       controls.minPolarAngle = Math.PI * 0.08;
-      controls.rotateSpeed = -0.48;
+      controls.rotateSpeed = -0.52;
       if (photoNodes.length > 0) {
         jumpToStation(Math.max(0, Math.min(photoNodes.length - 1, stationIdx)), smooth);
       } else {
@@ -841,6 +842,7 @@
       stationPucksGroup.visible = false;
       setActiveDock('btn-dollhouse');
       controls.enablePan = true;
+      controls.enableZoom = true;
       controls.minDistance = 0.5;
       controls.maxDistance = Math.max(30, modelRadius * 4.5);
       controls.maxPolarAngle = Math.PI * 0.49;
@@ -864,6 +866,7 @@
       stationPucksGroup.visible = false;
       setActiveDock('btn-topdown');
       controls.enablePan = true;
+      controls.enableZoom = true;
       controls.minDistance = 1.0;
       controls.maxDistance = Math.max(35, modelRadius * 5.0);
       controls.maxPolarAngle = Math.PI * 0.25;
@@ -874,17 +877,43 @@
       else { camera.fov = 48; camera.updateProjectionMatrix(); camera.position.copy(pos); controls.target.copy(modelCenter); controls.update(); }
     }
 
+    function clampInsideBounds(pt) {
+      if (modelBox.isEmpty()) return pt;
+      const pad = 0.18;
+      return new THREE.Vector3(
+        Math.max(modelBox.min.x + pad, Math.min(modelBox.max.x - pad, pt.x)),
+        pt.y,
+        Math.max(modelBox.min.z + pad, Math.min(modelBox.max.z - pad, pt.z))
+      );
+    }
+
     function glideToFloorPoint(hitPoint) {
       const lookDir = new THREE.Vector3();
       camera.getWorldDirection(lookDir);
       lookDir.y = 0;
       if (lookDir.lengthSq() < 1e-4) lookDir.set(0, 0, -1);
       lookDir.normalize();
-      const eyeY = Math.max(floorY + 1.50, hitPoint.y + 1.55);
-      const destPos = new THREE.Vector3(hitPoint.x, eyeY, hitPoint.z);
+      const eyeY = floorY + 1.52;
+      const destPos = clampInsideBounds(new THREE.Vector3(hitPoint.x, eyeY, hitPoint.z));
       const destLook = destPos.clone().addScaledVector(lookDir, 0.14);
-      animateCameraTo(destPos, destLook, 620, 68);
+      animateCameraTo(destPos, destLook, 560, 68);
     }
+
+    // Mouse-wheel smooth step-walking in Inside mode (Matterport feel)
+    renderer.domElement.addEventListener('wheel', (e) => {
+      if (viewMode !== 'inside' || measureMode || !modelRoot) return;
+      e.preventDefault();
+      stopAutoTour();
+      const fwd = new THREE.Vector3();
+      camera.getWorldDirection(fwd);
+      fwd.y = 0;
+      if (fwd.lengthSq() < 1e-4) return;
+      fwd.normalize();
+      const step = (e.deltaY < 0 ? 0.65 : -0.55);
+      const dest = clampInsideBounds(camera.position.clone().addScaledVector(fwd, step));
+      dest.y = floorY + 1.52;
+      animateCameraTo(dest, dest.clone().addScaledVector(fwd, 0.14), 300, camera.fov);
+    }, { passive: false });
 
     // Auto-Tour Highlight Reel
     function scheduleNextAutoTourStep() {
@@ -1155,7 +1184,7 @@
       measureReticle.visible = false;
       if (viewMode !== 'inside') { walkCursor.visible = false; return; }
       const hit = raycastVisibleSurface(e.clientX, e.clientY);
-      if (hit && hit.normal.y > 0.65 && hit.point.y < floorY + 0.75) {
+      if (hit && (hit.normal.y > 0.40 || hit.point.y < floorY + 1.05)) {
         walkCursor.position.copy(hit.point).add(new THREE.Vector3(0, 0.015, 0));
         walkCursor.visible = true;
         return;
@@ -1166,7 +1195,7 @@
       if (!modelRoot) return;
       const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
       const elapsed = performance.now() - downTime;
-      if (moved > 8 || elapsed > 450) return;
+      if (moved > 18 || elapsed > 600) return;
 
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -1244,24 +1273,24 @@
       }
 
       if (viewMode === 'inside') {
-        if (hit.normal.y > 0.55 || hit.point.y < floorY + 0.85) {
+        if (hit.normal.y > 0.35 || hit.point.y < floorY + 1.25) {
           stopAutoTour();
           glideToFloorPoint(hit.point);
         }
       }
     });
 
-    // Double-click in Dollhouse / Floor View dives right into that room
+    // Double-click anywhere: in Dollhouse/Floorplan dives into that room; in Inside walks toward that point
     renderer.domElement.addEventListener('dblclick', (e) => {
-      if (!modelRoot || measureMode || viewMode === 'inside') return;
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObject(modelRoot, true);
-      if (hits.length) {
+      if (!modelRoot || measureMode) return;
+      const hit = raycastVisibleSurface(e.clientX, e.clientY);
+      if (!hit) return;
+      if (viewMode !== 'inside') {
         enterInside(false);
-        glideToFloorPoint(hits[0].point);
+        glideToFloorPoint(hit.point);
+      } else {
+        stopAutoTour();
+        glideToFloorPoint(hit.point);
       }
     });
 
@@ -1426,10 +1455,12 @@
         island.position.set(2.8, 0.46, 1.4);
         demoGroup.add(island);
         scene.add(demoGroup);
-        loadedModel = demoGroup;
-        modelBox = new THREE.Box3().setFromObject(demoGroup);
-        modelCenter = modelBox.getCenter(new THREE.Vector3());
-        modelSize = modelBox.getSize(new THREE.Vector3());
+        modelRoot = demoGroup;
+        modelBox.setFromObject(demoGroup);
+        modelBox.getCenter(modelCenter);
+        const dSize = new THREE.Vector3(); modelBox.getSize(dSize);
+        modelRadius = Math.max(2, dSize.length() * 0.55);
+        floorY = modelBox.min.y;
         photoNodes = [
           { pos: [-2.2, 1.48, 0.9], lookAt: [-2.4, 1.2, -1.8], label: 'Living Room' },
           { pos: [-0.2, 1.48, 1.2], lookAt: [2.8, 1.1, 1.4], label: 'Open Kitchen' },
@@ -1437,8 +1468,8 @@
           { pos: [-2.6, 1.48, 1.8], lookAt: [0, 1.3, 0], label: 'Entrance' }
         ];
         buildStationPucks();
-        setMode('dollhouse');
-        document.getElementById('loading').classList.add('hidden');
+        enterDollhouse(false);
+        document.getElementById('loading-overlay').style.display = 'none';
         return;
       }
       if (!cfg || !cfg.glb_url) {
@@ -1647,8 +1678,13 @@
     document.getElementById('btn-m-clear').onclick = clearAllMeasures;
 
     document.getElementById('btn-floorplan').onclick = () => {
-      fpScale = 1; fpX = 0; fpY = 0; applyFPTransform();
-      document.getElementById('floorplan-modal').style.display = 'flex';
+      if (tourCfg && tourCfg.floorplan_url) {
+        fpScale = 1; fpX = 0; fpY = 0; applyFPTransform();
+        document.getElementById('floorplan-modal').style.display = 'flex';
+      } else {
+        if (viewMode === 'topdown') enterDollhouse(true);
+        else enterTopDown(true);
+      }
     };
     document.getElementById('btn-close-fp').onclick = () => { document.getElementById('floorplan-modal').style.display = 'none'; };
     document.getElementById('floorplan-modal').onclick = (e) => { if (e.target.id === 'floorplan-modal') document.getElementById('floorplan-modal').style.display = 'none'; };
