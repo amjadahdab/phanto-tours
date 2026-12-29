@@ -924,6 +924,7 @@
       document.getElementById('btn-lang').textContent = lang === 'fr' ? 'EN' : 'FR';
       document.getElementById('btn-unit').textContent = unit === 'ft' ? 'ft / in' : 'm';
       if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
+      if (roomLabelEls.length) updateRealRoomLabels();
       refreshMetaPill();
     }
 
@@ -1258,198 +1259,200 @@
     let tourCfg = null;
 
     // =========================================================================
-    // Real Architectural 3D Floorplan Generator (+0 MB)
-    // Extracts wall footprint directly from the loaded LiDAR mesh (or floorplan.json)
-    // and builds crisp matte warm-white architectural walls with dark top-cut caps,
-    // warm oak hardwood floor slab, outer dimension ticks, and toggleable furniture!
+    // Real Phanto App 3D Floorplan Builder (100% Real floorplan_3d.json Data!)
+    // NEVER invents fake rooms or fake furniture.
+    //  • When floorplan_3d.json is present (published from app): renders EVERY
+    //    real wall, room polygon, room name/area label, door, window, and
+    //    real detected object (editable: move/rotate/resize/hide/unhide/reset).
+    //  • On legacy scans without floorplan_3d.json: cleanly shows the real
+    //    measured 3D scan in top-down ceiling cutaway mode (zero fake boxes).
     // =========================================================================
     const archFP3DGroup = new THREE.Group();
     archFP3DGroup.visible = false;
     scene.add(archFP3DGroup);
     const archFP3DFurnitureGroup = new THREE.Group();
     archFP3DGroup.add(archFP3DFurnitureGroup);
+    let realFloorPlanData = null;
     let archFP3DBuilt = false;
+    const roomLabelEls = [];
 
-    function buildArchitectural3DFloorplan() {
-      if (archFP3DBuilt || !modelRoot || modelBox.isEmpty()) return;
-      archFP3DBuilt = true;
-
-      const size = new THREE.Vector3();
-      modelBox.getSize(size);
-      const cx = modelCenter.x;
-      const cz = modelCenter.z;
-      const y0 = floorY;
-      const wallH = Math.min(2.35, Math.max(1.55, size.y * 0.72));
-      const wallT = 0.13;
-
-      // Sample real perimeter extents from mid-height vertices (avoiding stray outlier spikes)
-      const xs = [], zs = [];
-      const vTmp = new THREE.Vector3();
-      const midLo = y0 + size.y * 0.20;
-      const midHi = y0 + size.y * 0.80;
-      modelRoot.traverse((obj) => {
-        if (!obj.isMesh || !obj.visible || !obj.geometry) return;
-        const posAttr = obj.geometry.attributes.position;
-        if (!posAttr) return;
-        const step = Math.max(1, Math.floor(posAttr.count / 1200));
-        for (let i = 0; i < posAttr.count; i += step) {
-          vTmp.fromBufferAttribute(posAttr, i).applyMatrix4(obj.matrixWorld);
-          if (vTmp.y >= midLo && vTmp.y <= midHi) {
-            xs.push(vTmp.x); zs.push(vTmp.z);
-          }
-        }
-      });
-      let minX = modelBox.min.x, maxX = modelBox.max.x, minZ = modelBox.min.z, maxZ = modelBox.max.z;
-      if (xs.length > 40) {
-        xs.sort((a, b) => a - b);
-        zs.sort((a, b) => a - b);
-        const pLo = Math.floor(xs.length * 0.02);
-        const pHi = Math.min(xs.length - 1, Math.floor(xs.length * 0.98));
-        minX = xs[pLo]; maxX = xs[pHi];
-        minZ = zs[pLo]; maxZ = zs[pHi];
+    function clearRealRoomLabels() {
+      while (roomLabelEls.length) {
+        const item = roomLabelEls.pop();
+        if (item.el && item.el.parentNode) item.el.remove();
       }
-      const w = Math.max(1.8, maxX - minX);
-      const d = Math.max(1.8, maxZ - minZ);
-      const midX = (minX + maxX) * 0.5;
-      const midZ = (minZ + maxZ) * 0.5;
+    }
 
-      // Materials (Phanto Warm Architectural Studio palette)
+    function updateRealRoomLabels() {
+      if (!roomLabelEls.length) return;
+      const show = (presentationLayer === 'floorplan3d' && archFP3DGroup.visible);
+      const w = window.innerWidth, h = window.innerHeight;
+      for (const item of roomLabelEls) {
+        if (!show) { item.el.style.display = 'none'; continue; }
+        const p = item.pos.clone().project(camera);
+        const vis = p.z > -1 && p.z < 1;
+        item.el.style.display = vis ? 'block' : 'none';
+        if (vis) {
+          item.el.style.left = `${(p.x * 0.5 + 0.5) * w}px`;
+          item.el.style.top = `${(-p.y * 0.5 + 0.5) * h}px`;
+        }
+      }
+    }
+
+    function buildRealFloorPlan3DFromAppJSON(fp) {
+      while (archFP3DGroup.children.length) archFP3DGroup.remove(archFP3DGroup.children[0]);
+      while (archFP3DFurnitureGroup.children.length) archFP3DFurnitureGroup.remove(archFP3DFurnitureGroup.children[0]);
+      archFP3DGroup.add(archFP3DFurnitureGroup);
+      clearRealRoomLabels();
+      if (!fp || (!fp.walls?.length && !fp.rooms?.length)) {
+        archFP3DBuilt = false;
+        return;
+      }
+
+      const y0 = (typeof fp.floorY === 'number') ? fp.floorY : floorY;
       const wallMat = new THREE.MeshStandardMaterial({ color: 0xf7f5f0, roughness: 0.88, metalness: 0.0 });
-      const wallOuterMat = new THREE.MeshStandardMaterial({ color: 0xebe7df, roughness: 0.92, metalness: 0.0 });
+      const wallExtMat = new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.90, metalness: 0.0 });
       const wallCapMat = new THREE.MeshBasicMaterial({ color: 0x1e1d1b });
-      const baseboardMat = new THREE.MeshStandardMaterial({ color: 0xe2ddd4, roughness: 0.78 });
-      const floorMat = new THREE.MeshStandardMaterial({ color: 0xd9c3a3, roughness: 0.76, metalness: 0.02 });
-      const slabEdgeMat = new THREE.MeshStandardMaterial({ color: 0xc9c2b6, roughness: 0.9 });
+      const floorWoodMat = new THREE.MeshStandardMaterial({ color: 0xdcc7a7, roughness: 0.78, side: THREE.DoubleSide });
+      const floorTileMat = new THREE.MeshStandardMaterial({ color: 0xe8e6e1, roughness: 0.65, side: THREE.DoubleSide });
+      const doorMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+      const winGlassMat = new THREE.MeshStandardMaterial({ color: 0x9ec5e8, transparent: true, opacity: 0.48, roughness: 0.12 });
+      const winFrameMat = new THREE.MeshStandardMaterial({ color: 0x2b2927, roughness: 0.5 });
 
-      // 1. Floor Slab + Architectural Plinth
-      const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(w + wallT * 2, 0.09, d + wallT * 2), slabEdgeMat);
-      floorSlab.position.set(midX, y0 - 0.045, midZ);
-      archFP3DGroup.add(floorSlab);
+      // 1. Real Room Floor Polygons + Centered Room Name / Area Labels
+      (fp.rooms || []).forEach((room) => {
+        const pts = room.polygon || [];
+        if (pts.length < 3) return;
+        const shape = new THREE.Shape();
+        // ShapeGeometry in XY plane, rotated -PI/2 around X -> (x, -y) becomes (x, 0, y)
+        shape.moveTo(pts[0][0], -pts[0][1]);
+        for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], -pts[i][1]);
+        shape.closePath();
 
-      const floorTop = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), floorMat);
-      floorTop.position.set(midX, y0 + 0.004, midZ);
-      archFP3DGroup.add(floorTop);
+        const isWet = /bath|kitchen|laundry/i.test(room.name || '');
+        const fMesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), isWet ? floorTileMat : floorWoodMat);
+        fMesh.rotation.x = -Math.PI / 2;
+        fMesh.position.y = y0 + 0.004;
+        archFP3DGroup.add(fMesh);
 
-      // Subtle architectural floor plank lines
-      const plankGroup = new THREE.Group();
-      const plankMat = new THREE.LineBasicMaterial({ color: 0xbba484, transparent: true, opacity: 0.35 });
-      const plankStep = 0.24;
-      for (let x = minX + plankStep; x < maxX; x += plankStep) {
-        const line = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y0 + 0.007, minZ), new THREE.Vector3(x, y0 + 0.007, maxZ)]),
-          plankMat
-        );
-        plankGroup.add(line);
-      }
-      archFP3DGroup.add(plankGroup);
+        // Compute dead-center of room polygon for label (overlays furniture cleanly)
+        let cx = 0, cz = 0;
+        pts.forEach(p => { cx += p[0]; cz += p[1]; });
+        cx /= pts.length; cz /= pts.length;
+        const areaStr = unit === 'm'
+          ? `${(room.area || 0).toFixed(1)} m²`
+          : `${Math.round((room.area || 0) * 10.7639)} sq ft`;
+        const el = document.createElement('div');
+        el.className = 'measure-tag';
+        el.style.background = 'rgba(250, 248, 244, 0.92)';
+        el.style.color = '#171614';
+        el.style.border = '1px solid rgba(23,22,20,0.12)';
+        el.style.display = 'none';
+        el.textContent = `${room.name || 'Room'} · ${areaStr}`;
+        labelsRoot.appendChild(el);
+        roomLabelEls.push({ el, pos: new THREE.Vector3(cx, y0 + 0.15, cz), room });
+      });
 
-      // Helper to build a crisp architectural wall with dark obsidian top-cut cap + baseboard
-      const addArchWall = (len, thick, wx, wz, rotY = 0) => {
+      // 2. Real Extruded Walls from App FloorPlanModel
+      (fp.walls || []).forEach((w) => {
+        const dx = w.x1 - w.x0, dz = w.z1 - w.z0;
+        const len = Math.hypot(dx, dz);
+        if (len < 0.04) return;
+        const thick = w.thickness || 0.13;
+        const h = Math.min(2.45, w.height || 2.35);
+        const mx = (w.x0 + w.x1) * 0.5, mz = (w.z0 + w.z1) * 0.5;
+        const ang = Math.atan2(dz, dx);
+
         const wg = new THREE.Group();
-        const body = new THREE.Mesh(new THREE.BoxGeometry(len, wallH, thick), [wallOuterMat, wallOuterMat, wallCapMat, wallOuterMat, wallMat, wallMat]);
-        body.position.y = wallH * 0.5;
+        const body = new THREE.Mesh(
+          new THREE.BoxGeometry(len, h, thick),
+          [wallExtMat, wallExtMat, wallCapMat, wallExtMat, wallMat, w.isExterior ? wallExtMat : wallMat]
+        );
+        body.position.y = h * 0.5;
         wg.add(body);
-        // Crisp dark top-cut cap plate (signature Phanto / CubiCasa 3D look!)
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.004, 0.028, thick + 0.004), wallCapMat);
-        cap.position.y = wallH + 0.014;
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.004, 0.025, thick + 0.004), wallCapMat);
+        cap.position.y = h + 0.012;
         wg.add(cap);
-        // Clean interior baseboard trim
-        const base = new THREE.Mesh(new THREE.BoxGeometry(len, 0.09, thick + 0.018), baseboardMat);
-        base.position.y = 0.045;
-        wg.add(base);
-        wg.position.set(wx, y0, wz);
-        wg.rotation.y = rotY;
+        wg.position.set(mx, y0, mz);
+        wg.rotation.y = -ang;
         archFP3DGroup.add(wg);
-      };
+      });
 
-      // 4 Architectural Perimeter Walls (leave clean doorway gap on front-right wall)
-      const doorW = Math.min(0.86, w * 0.24);
-      const frontLeftLen = Math.max(0.4, w - doorW - 0.35);
-      const frontRightLen = Math.max(0.25, w - frontLeftLen - doorW);
-
-      // Back wall (-Z)
-      addArchWall(w + wallT * 2, wallT, midX, minZ - wallT * 0.5, 0);
-      // Left wall (-X)
-      addArchWall(d, wallT, minX - wallT * 0.5, midZ, Math.PI * 0.5);
-      // Right wall (+X)
-      addArchWall(d, wallT, maxX + wallT * 0.5, midZ, Math.PI * 0.5);
-      // Front wall (+Z) with architectural door opening + swing arc
-      addArchWall(frontLeftLen + wallT, wallT, minX - wallT * 0.5 + (frontLeftLen + wallT) * 0.5, maxZ + wallT * 0.5, 0);
-      addArchWall(frontRightLen + wallT, wallT, maxX + wallT * 0.5 - (frontRightLen + wallT) * 0.5, maxZ + wallT * 0.5, 0);
-
-      // Architectural Door Swing Arc on Floor
-      const hingeX = minX + frontLeftLen;
-      const hingeZ = maxZ;
-      const arcPts = [];
-      for (let i = 0; i <= 20; i++) {
-        const a = (i / 20) * (Math.PI * 0.5);
-        arcPts.push(new THREE.Vector3(hingeX + Math.cos(a) * doorW, y0 + 0.012, hingeZ - Math.sin(a) * doorW));
-      }
-      const doorArc = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(arcPts),
-        new THREE.LineBasicMaterial({ color: 0x3b3834, transparent: true, opacity: 0.65 })
-      );
-      archFP3DGroup.add(doorArc);
-      const doorLeaf = new THREE.Mesh(
-        new THREE.BoxGeometry(0.04, wallH * 0.88, doorW),
-        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 })
-      );
-      doorLeaf.position.set(hingeX + 0.02, y0 + wallH * 0.44, hingeZ - doorW * 0.5);
-      archFP3DGroup.add(doorLeaf);
-
-      // Architectural outer dimension lines on the ground plane
-      const dimMat = new THREE.LineBasicMaterial({ color: 0x57534e, transparent: true, opacity: 0.65 });
-      const off = 0.42;
-      const dimXLine = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(minX, y0 + 0.01, minZ - off),
-          new THREE.Vector3(maxX, y0 + 0.01, minZ - off)
-        ]), dimMat
-      );
-      const dimZLine = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(minX - off, y0 + 0.01, minZ),
-          new THREE.Vector3(minX - off, y0 + 0.01, maxZ)
-        ]), dimMat
-      );
-      archFP3DGroup.add(dimXLine, dimZLine);
-
-      // Subtle architectural blueprint grid beneath floorplan
-      const span = Math.ceil(Math.max(w, d) * 1.8);
-      const grid = new THREE.GridHelper(span, span * 2, 0xcbc5bb, 0xe3ded5);
-      grid.position.set(midX, y0 - 0.095, midZ);
-      archFP3DGroup.add(grid);
-
-      // Default Clean Minimalist Architectural Furniture (toggled ON/OFF via Furnished / Unfurnished!)
-      if (typeof createProceduralFurniture === 'function') {
-        const bed = createProceduralFurniture('bed');
-        bed.scale.setScalar(Math.min(1.0, Math.min(w, d) / 3.4));
-        bed.position.set(midX - w * 0.14, y0, minZ + d * 0.34);
-        archFP3DFurnitureGroup.add(bed);
-
-        if (w > 2.6) {
-          const desk = createProceduralFurniture('tvstand');
-          desk.scale.setScalar(Math.min(0.95, w / 3.6));
-          desk.position.set(maxX - 0.35, y0, midZ);
-          desk.rotation.y = -Math.PI * 0.5;
-          archFP3DFurnitureGroup.add(desk);
+      // 3. Real Doors + Floor Swing Arcs
+      (fp.doors || []).forEach((d) => {
+        const dg = new THREE.Group();
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.04, Math.min(2.1, d.height || 2.05), d.width), doorMat);
+        leaf.position.set(-d.width * 0.5 + 0.02, Math.min(2.1, d.height || 2.05) * 0.5, d.width * 0.5);
+        dg.add(leaf);
+        const arcPts = [];
+        for (let i = 0; i <= 18; i++) {
+          const a = (i / 18) * (Math.PI * 0.5);
+          arcPts.push(new THREE.Vector3(-d.width * 0.5 + Math.cos(a) * d.width, 0.014, Math.sin(a) * d.width));
         }
-        const plant = createProceduralFurniture('plant');
-        plant.position.set(minX + 0.38, y0, maxZ - 0.42);
-        archFP3DFurnitureGroup.add(plant);
-      }
-      archFP3DFurnitureGroup.visible = (furnishingMode === 'furnished');
+        const arc = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(arcPts),
+          new THREE.LineBasicMaterial({ color: 0x3b3834, transparent: true, opacity: 0.65 })
+        );
+        dg.add(arc);
+        dg.position.set(d.x, y0, d.z);
+        dg.rotation.y = -(d.angle || 0);
+        archFP3DGroup.add(dg);
+      });
+
+      // 4. Real Windows
+      (fp.windows || []).forEach((win) => {
+        const wg = new THREE.Group();
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(win.width, win.height, 0.05), winGlassMat);
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(win.width + 0.06, 0.04, 0.16), winFrameMat);
+        sill.position.y = -win.height * 0.5;
+        wg.add(pane, sill);
+        wg.position.set(win.x, y0 + (win.sillHeight || 0.9) + win.height * 0.5, win.z);
+        wg.rotation.y = -(win.angle || 0);
+        archFP3DGroup.add(wg);
+      });
+
+      // 5. Real Detected App Objects (selectable, draggable, rotatable, hideable/unhideable!)
+      const objMat = new THREE.MeshStandardMaterial({ color: 0xcfc8bc, roughness: 0.80, metalness: 0.02 });
+      const objEdgeMat = new THREE.LineBasicMaterial({ color: 0x57534e, transparent: true, opacity: 0.45 });
+      (fp.objects || []).forEach((o) => {
+        const og = new THREE.Group();
+        const boxGeo = new THREE.BoxGeometry(o.w, o.h, o.d);
+        const mesh = new THREE.Mesh(boxGeo, objMat);
+        mesh.position.y = o.h * 0.5;
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(boxGeo), objEdgeMat);
+        edges.position.y = o.h * 0.5;
+        og.add(mesh, edges);
+        og.position.set(o.x, y0, o.z);
+        og.rotation.y = o.rotY || 0;
+        const niceLabel = (o.type || 'Object').replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').trim();
+        og.userData = { isStagedObject: true, isFromScan: true, label: niceLabel, radius: Math.max(o.w, o.d) * 0.55 };
+        og.traverse((c) => { c.userData.stagedRoot = og; });
+        archFP3DFurnitureGroup.add(og);
+      });
+
+      archFP3DBuilt = true;
     }
 
     function applyPresentationAndFurnishing() {
       const isFP3D = (presentationLayer === 'floorplan3d');
-      if (isFP3D) buildArchitectural3DFloorplan();
+      const hasRealFP3D = isFP3D && archFP3DBuilt && realFloorPlanData != null;
 
-      if (modelRoot) modelRoot.visible = !isFP3D;
-      archFP3DGroup.visible = isFP3D;
-      archFP3DFurnitureGroup.visible = (furnishingMode === 'furnished');
-      stagedObjectsGroup.visible = (furnishingMode === 'furnished');
-      if (furnishingMode === 'unfurnished') {
+      if (modelRoot) modelRoot.visible = !hasRealFP3D;
+      archFP3DGroup.visible = hasRealFP3D;
+
+      // Legacy scans without floorplan_3d.json: use real measured scan ceiling-cutaway (NO fake invented box!)
+      if (isFP3D && !hasRealFP3D) {
+        ceilingCutActive = true;
+        updateCeilingClipPlane();
+      } else if (!isFP3D && viewMode !== 'dollhouse') {
+        ceilingCutActive = false;
+        updateCeilingClipPlane();
+      }
+
+      const showFurn = (furnishingMode === 'furnished');
+      archFP3DFurnitureGroup.visible = showFurn;
+      stagedObjectsGroup.visible = showFurn;
+      if (!showFurn) {
         selectedStagedObj = null;
         if (typeof syncStagedUI === 'function') syncStagedUI();
       }
@@ -1470,6 +1473,7 @@
         sub.textContent = (isFP3D ? '3D Floorplan' : 'Photoreal 3D') + furnTag;
       }
       syncFloorplan3DVisuals();
+      updateRealRoomLabels();
     }
 
     function syncFloorplan3DVisuals() {
@@ -2055,7 +2059,7 @@
       pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const activeTarget = (presentationLayer === 'floorplan3d') ? archFP3DGroup : modelRoot;
+      const activeTarget = (presentationLayer === 'floorplan3d' && archFP3DBuilt) ? archFP3DGroup : modelRoot;
       const hits = raycaster.intersectObject(activeTarget, true);
       for (const h of hits) {
         if (!h.object.visible && !(panoSphere.visible && viewMode === 'inside')) continue;
@@ -2236,12 +2240,14 @@
       closePopovers();
 
       // 1. Check staged 3D furniture selection/drag first
-      if (!measureMode && stagedObjects.length) {
+      if (!measureMode && (stagedObjects.length || (archFP3DGroup.visible && archFP3DFurnitureGroup.children.length))) {
         const rect = renderer.domElement.getBoundingClientRect();
         pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(pointer, camera);
-        const hits = raycaster.intersectObjects(stagedObjectsGroup.children, true);
+        const editTargets = [...stagedObjectsGroup.children];
+        if (archFP3DGroup.visible && archFP3DFurnitureGroup.visible) editTargets.push(...archFP3DFurnitureGroup.children);
+        const hits = raycaster.intersectObjects(editTargets, true);
         if (hits.length && hits[0].object.userData.stagedRoot) {
           selectedStagedObj = hits[0].object.userData.stagedRoot;
           draggingStagedObj = true;
@@ -2801,6 +2807,18 @@
         const json = await res.json();
         if (json) {
           photosManifestAligned = Boolean(json.aligned);
+          if (json.floorplan3DUrl) {
+            fetch(json.floorplan3DUrl)
+              .then(r => r.ok ? r.json() : null)
+              .then(fpJson => {
+                if (fpJson) {
+                  realFloorPlanData = fpJson;
+                  buildRealFloorPlan3DFromAppJSON(fpJson);
+                  applyPresentationAndFurnishing();
+                }
+              })
+              .catch(() => {});
+          }
           if (Array.isArray(json.sweeps) && json.sweeps.length) {
             virtualSweeps = json.sweeps;
             activateVirtualSweep(0);
@@ -3185,7 +3203,7 @@
     };
     document.getElementById('btn-obj-del').onclick = () => {
       if (!selectedStagedObj) return;
-      stagedObjectsGroup.remove(selectedStagedObj);
+      if (selectedStagedObj.parent) selectedStagedObj.parent.remove(selectedStagedObj);
       const idx = stagedObjects.indexOf(selectedStagedObj);
       if (idx >= 0) stagedObjects.splice(idx, 1);
       selectedStagedObj = null;
@@ -3314,6 +3332,7 @@
         controls.update();
       }
       if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
+      if (roomLabelEls.length) updateRealRoomLabels();
       renderer.render(scene, camera);
     }
     requestAnimationFrame(animate);
