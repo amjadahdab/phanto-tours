@@ -649,7 +649,7 @@
         undo: 'Annuler',
         clear: 'Effacer',
         walkHint: 'Touchez le sol ou défilez pour marcher · Glissez pour regarder à 360°',
-        tapFirst: 'Pointez une surface et cliquez pour le point A',
+        tapFirst: 'Maintenez & glissez sur la surface · Maintenez un point pour le déplacer',
         tapSecond: 'Visez le point B sur la surface pour mesurer',
         copied: 'Lien de visite copié!',
         stagedNotice: 'Mise en scène virtuelle · Virtual staging (OACIQ)',
@@ -674,7 +674,7 @@
         undo: 'Undo',
         clear: 'Clear',
         walkHint: 'Tap the floor or scroll to walk · Drag to look 360°',
-        tapFirst: 'Aim at any surface & tap for Point A',
+        tapFirst: 'Hold & drag across surface · Hold any point to reposition',
         tapSecond: 'Aim at Point B on the surface to measure',
         copied: 'Tour link copied!',
         stagedNotice: 'Mise en scène virtuelle · Virtual staging (OACIQ)',
@@ -1120,6 +1120,11 @@
     }
 
     // Phanto iOS-Grade Surface-Aligned 3D Laser Measurement
+    // Matches Phanto iOS:
+    //  • Surface-following normal-aligned reticle hugs walls/floors/furniture
+    //  • Press & Hold (~200ms) on surface -> locks camera & drags Point-to-Point live across surfaces
+    //  • Press & Hold (~200ms) on ANY existing endpoint (A or B) -> grabs & repositions it live on 3D surfaces
+    //  • Quick Tap -> instant Point A / Point B placement
     let measureMode = false;
     let pendingStart = null;
     let pendingNormal = null;
@@ -1130,22 +1135,40 @@
     scene.add(measureGroup);
     const labelsRoot = document.getElementById('measure-labels');
 
+    // Hold-drag state (matches Phanto iOS LongPress precision measure + endpoint editing)
+    let holdTimer = null;
+    let holdDragMode = null; // null | 'dragNew' | 'editEndpoint' | 'editPending'
+    let editingTarget = null; // { m, which: 'a' | 'b' }
+    let holdOriginPt = null;
+    let holdOriginNormal = null;
+    let holdStartedDragged = false;
+    let lastMeasureDragRayTime = 0;
+
     // Live surface-normal-aligned laser reticle (hugs walls/floors/objects)
     const Z_AXIS = new THREE.Vector3(0, 0, 1);
     const measureReticle = new THREE.Group();
     const retOuterMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.96, depthTest: false });
     const retInnerMat = new THREE.MeshBasicMaterial({ color: 0x1e6bf1, side: THREE.DoubleSide, transparent: true, opacity: 0.98, depthTest: false });
     const retRing = new THREE.Mesh(new THREE.RingGeometry(0.036, 0.052, 32), retOuterMat);
-    const retHalo = new THREE.Mesh(new THREE.RingGeometry(0.052, 0.060, 32), new THREE.MeshBasicMaterial({ color: 0x1b1917, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthTest: false }));
-    const retDot = new THREE.Mesh(new THREE.CircleGeometry(0.012, 20), retInnerMat);
-    measureReticle.add(retHalo, retRing, retDot);
+    const retHalo = new THREE.Mesh(new THREE.RingGeometry(0.052, 0.062, 32), new THREE.MeshBasicMaterial({ color: 0x1b1917, side: THREE.DoubleSide, transparent: true, opacity: 0.50, depthTest: false }));
+    const retDot = new THREE.Mesh(new THREE.CircleGeometry(0.013, 20), retInnerMat);
+    // Subtle precision crosshair lines inside the surface reticle
+    const crossH = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.072, 0, 0), new THREE.Vector3(0.072, 0, 0)]),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, depthTest: false })
+    );
+    const crossV = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -0.072, 0), new THREE.Vector3(0, 0.072, 0)]),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, depthTest: false })
+    );
+    measureReticle.add(retHalo, retRing, retDot, crossH, crossV);
     measureReticle.visible = false;
     measureReticle.renderOrder = 1002;
     scene.add(measureReticle);
 
     // Live rubber-band preview line + floating live distance tag
     const previewLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-    const previewLineMat = new THREE.LineBasicMaterial({ color: 0x1e6bf1, depthTest: false, transparent: true, opacity: 0.92 });
+    const previewLineMat = new THREE.LineBasicMaterial({ color: 0x1e6bf1, depthTest: false, transparent: true, opacity: 0.95 });
     const previewLine = new THREE.Line(previewLineGeo, previewLineMat);
     previewLine.visible = false;
     previewLine.renderOrder = 1000;
@@ -1162,6 +1185,10 @@
 
     function createSurfacePin(point, normal, colorHex = 0x1e6bf1) {
       const g = new THREE.Group();
+      const halo = new THREE.Mesh(
+        new THREE.RingGeometry(0.030, 0.038, 24),
+        new THREE.MeshBasicMaterial({ color: 0x1b1917, side: THREE.DoubleSide, transparent: true, opacity: 0.40, depthTest: false })
+      );
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(0.018, 0.030, 24),
         new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false })
@@ -1170,12 +1197,76 @@
         new THREE.CircleGeometry(0.018, 24),
         new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, depthTest: false })
       );
-      g.add(ring, core);
+      g.add(halo, ring, core);
       const n = (normal && normal.lengthSq() > 1e-4) ? normal.clone().normalize() : new THREE.Vector3(0, 1, 0);
       g.position.copy(point).addScaledVector(n, 0.004);
       g.quaternion.setFromUnitVectors(Z_AXIS, n);
       g.renderOrder = 999;
       return g;
+    }
+
+    function buildMeasurementGroup(a, na, b, nb, accentHex = 0x1e6bf1) {
+      const g = new THREE.Group();
+      const aLift = a.clone().addScaledVector(na, 0.005);
+      const bLift = b.clone().addScaledVector(nb, 0.005);
+      const pinA = createSurfacePin(a, na, accentHex);
+      const pinB = createSurfacePin(b, nb, accentHex);
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([aLift, bLift]),
+        new THREE.LineBasicMaterial({ color: accentHex, depthTest: false })
+      );
+      line.renderOrder = 997;
+      const dir = bLift.clone().sub(aLift);
+      if (dir.lengthSq() > 1e-5) {
+        dir.normalize();
+        const tickA = new THREE.Vector3().crossVectors(dir, na);
+        if (tickA.lengthSq() < 1e-4) tickA.set(0, 1, 0);
+        tickA.normalize().multiplyScalar(0.036);
+        const capA = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([aLift.clone().sub(tickA), aLift.clone().add(tickA)]),
+          new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false })
+        );
+        const tickB = new THREE.Vector3().crossVectors(dir, nb);
+        if (tickB.lengthSq() < 1e-4) tickB.set(0, 1, 0);
+        tickB.normalize().multiplyScalar(0.036);
+        const capB = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([bLift.clone().sub(tickB), bLift.clone().add(tickB)]),
+          new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false })
+        );
+        capA.renderOrder = 998; capB.renderOrder = 998;
+        g.add(capA, capB);
+      }
+      g.add(pinA, pinB, line);
+      return g;
+    }
+
+    function rebuildMeasurementVisual(m, accentHex = null) {
+      if (m.group) measureGroup.remove(m.group);
+      const hex = accentHex != null ? accentHex : (m.accentHex || 0x1e6bf1);
+      m.accentHex = hex;
+      m.group = buildMeasurementGroup(m.a, m.na, m.b, m.nb, hex);
+      measureGroup.add(m.group);
+      updateAllMeasureLabels();
+    }
+
+    function hitTestEditableEndpoint(clientX, clientY, radiusPx = 34) {
+      const w = window.innerWidth, h = window.innerHeight;
+      let best = null;
+      let bestDist = radiusPx;
+      const checkPt = (vec, payload) => {
+        const p = vec.clone().project(camera);
+        if (p.z < -1 || p.z > 1) return;
+        const sx = (p.x * 0.5 + 0.5) * w;
+        const sy = (-p.y * 0.5 + 0.5) * h;
+        const d = Math.hypot(sx - clientX, sy - clientY);
+        if (d < bestDist) { bestDist = d; best = payload; }
+      };
+      if (pendingStart) checkPt(pendingStart, { kind: 'pending' });
+      for (const m of measurements) {
+        checkPt(m.a, { kind: 'measurement', m, which: 'a' });
+        checkPt(m.b, { kind: 'measurement', m, which: 'b' });
+      }
+      return best;
     }
 
     function raycastVisibleSurface(clientX, clientY) {
@@ -1191,7 +1282,6 @@
         const n = h.face
           ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize()
           : new THREE.Vector3(0, 1, 0);
-        // Ensure normal faces the viewer camera
         const toCam = camera.position.clone().sub(h.point);
         if (n.dot(toCam) < 0) n.negate();
         return { point: h.point.clone(), normal: n, rawHit: h };
@@ -1199,12 +1289,13 @@
       return null;
     }
 
-    function snapMeasurePoint(rawPoint, rawNormal, anchorStart) {
+    function snapMeasurePoint(rawPoint, rawNormal, anchorStart, excludeMeasurement = null) {
       let pt = rawPoint.clone();
       let snapped = false;
       let axisLocked = false;
       // 1. Magnetic snap to existing measurement endpoints (within 7 cm)
       for (const m of measurements) {
+        if (m === excludeMeasurement) continue;
         for (const ep of [m.a, m.b]) {
           if (pt.distanceTo(ep) < 0.07) {
             pt.copy(ep);
@@ -1214,7 +1305,7 @@
         }
         if (snapped) break;
       }
-      // 2. Laser-level horizontal/vertical axis snap (within 5 degrees) when pulling from Point A
+      // 2. Laser-level horizontal/vertical axis snap (within 5 degrees)
       if (!snapped && anchorStart) {
         const d = pt.clone().sub(anchorStart);
         const len = d.length();
@@ -1227,7 +1318,18 @@
       return { point: pt, normal: rawNormal, snapped, axisLocked };
     }
 
-    function updateMeasureReticle(clientX, clientY) {
+    function positionReticleOnSurface(pt, normal, accentHex = 0x1e6bf1) {
+      const lift = pt.clone().addScaledVector(normal, 0.004);
+      measureReticle.position.copy(lift);
+      measureReticle.quaternion.setFromUnitVectors(Z_AXIS, normal);
+      const distCam = camera.position.distanceTo(pt);
+      const sc = Math.max(0.55, Math.min(2.2, distCam * 0.24));
+      measureReticle.scale.setScalar(sc);
+      retInnerMat.color.setHex(accentHex);
+      measureReticle.visible = true;
+    }
+
+    function updateMeasureReticle(clientX, clientY, anchorOverride = undefined, excludeM = null) {
       const hit = raycastVisibleSurface(clientX, clientY);
       if (!hit) {
         measureReticle.visible = false;
@@ -1236,27 +1338,23 @@
         previewEnd = null;
         return null;
       }
-      const res = snapMeasurePoint(hit.point, hit.normal, pendingStart);
-      const lift = res.point.clone().addScaledVector(res.normal, 0.004);
-      measureReticle.position.copy(lift);
-      measureReticle.quaternion.setFromUnitVectors(Z_AXIS, res.normal);
-      // Scale reticle subtly with camera distance so it stays crisp up close & far away
-      const distCam = camera.position.distanceTo(res.point);
-      const s = Math.max(0.55, Math.min(2.2, distCam * 0.24));
-      measureReticle.scale.setScalar(s);
-      const accentHex = (res.snapped || res.axisLocked) ? 0x10b981 : 0x1e6bf1;
-      retInnerMat.color.setHex(accentHex);
-      measureReticle.visible = true;
+      const anchor = anchorOverride !== undefined ? anchorOverride : pendingStart;
+      const res = snapMeasurePoint(hit.point, hit.normal, anchor, excludeM);
+      const accentHex = (holdDragMode === 'editEndpoint' || holdDragMode === 'editPending')
+        ? 0xf59e0b
+        : ((res.snapped || res.axisLocked) ? 0x10b981 : 0x1e6bf1);
+      positionReticleOnSurface(res.point, res.normal, accentHex);
 
-      if (pendingStart) {
+      if (anchor && holdDragMode !== 'editEndpoint' && holdDragMode !== 'editPending') {
         previewEnd = res.point.clone();
-        const aLift = pendingStart.clone().addScaledVector(pendingNormal || res.normal, 0.005);
+        const aNorm = pendingNormal || holdOriginNormal || res.normal;
+        const aLift = anchor.clone().addScaledVector(aNorm, 0.005);
         const bLift = res.point.clone().addScaledVector(res.normal, 0.005);
         previewLine.geometry.setFromPoints([aLift, bLift]);
         previewLineMat.color.setHex(accentHex);
         previewLine.visible = true;
         previewTagEl.style.background = (res.snapped || res.axisLocked) ? 'rgba(16, 185, 129, 0.95)' : 'rgba(30, 107, 241, 0.95)';
-        updatePreviewTag();
+        updatePreviewTag(anchor, previewEnd);
       } else {
         previewLine.visible = false;
         previewTagEl.style.display = 'none';
@@ -1265,16 +1363,39 @@
       return res;
     }
 
-    function updatePreviewTag() {
-      if (!pendingStart || !previewEnd) { previewTagEl.style.display = 'none'; return; }
-      const mid = pendingStart.clone().add(previewEnd).multiplyScalar(0.5);
+    function updatePreviewTag(aPt = pendingStart, bPt = previewEnd) {
+      if (!aPt || !bPt) { previewTagEl.style.display = 'none'; return; }
+      const mid = aPt.clone().add(bPt).multiplyScalar(0.5);
       mid.project(camera);
       const visible = mid.z < 1.0 && mid.z > -1.0;
       previewTagEl.style.display = visible ? 'block' : 'none';
       if (visible) {
-        previewTagEl.textContent = formatMeters(pendingStart.distanceTo(previewEnd));
+        previewTagEl.textContent = formatMeters(aPt.distanceTo(bPt));
         previewTagEl.style.left = `${(mid.x * 0.5 + 0.5) * window.innerWidth}px`;
         previewTagEl.style.top = `${(-mid.y * 0.5 + 0.5) * window.innerHeight - 10}px`;
+      }
+    }
+
+    function commitMeasurementPair(a, na, b, nb, accentHex = 0x1e6bf1) {
+      const g = buildMeasurementGroup(a, na, b, nb, accentHex);
+      measureGroup.add(g);
+      const labelEl = document.createElement('div');
+      labelEl.className = 'measure-tag';
+      labelsRoot.appendChild(labelEl);
+      measurements.push({ a: a.clone(), na: na.clone(), b: b.clone(), nb: nb.clone(), accentHex, group: g, labelEl });
+      document.getElementById('measure-text').textContent = formatMeters(a.distanceTo(b));
+      updateAllMeasureLabels();
+    }
+
+    function cancelHoldMeasure() {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      if (holdDragMode) {
+        holdDragMode = null;
+        editingTarget = null;
+        holdOriginPt = null;
+        holdOriginNormal = null;
+        holdStartedDragged = false;
+        controls.enabled = true;
       }
     }
 
@@ -1298,7 +1419,7 @@
           m.labelEl.style.top = `${(-mid.y * 0.5 + 0.5) * h - 8}px`;
         }
       }
-      if (measureMode && pendingStart && previewEnd) updatePreviewTag();
+      if (measureMode && pendingStart && previewEnd) updatePreviewTag(pendingStart, previewEnd);
     }
     function clearPendingDot() {
       if (pendingMarker) { measureGroup.remove(pendingMarker); pendingMarker = null; }
@@ -1309,24 +1430,28 @@
       previewTagEl.style.display = 'none';
     }
     function undoLastMeasure() {
+      cancelHoldMeasure();
       if (pendingStart) { clearPendingDot(); document.getElementById('measure-text').textContent = i18n[lang].tapFirst; return; }
       const last = measurements.pop();
       if (last) { measureGroup.remove(last.group); last.labelEl.remove(); }
       document.getElementById('measure-text').textContent = i18n[lang].tapFirst;
     }
     function clearAllMeasures() {
+      cancelHoldMeasure();
       clearPendingDot();
       while (measurements.length) { const m = measurements.pop(); measureGroup.remove(m.group); m.labelEl.remove(); }
       document.getElementById('measure-text').textContent = i18n[lang].tapFirst;
     }
 
-    // Pointer Interaction (Floor Rings, Click-to-Walk, Surface-Aligned 3D Laser Ruler)
+    // Pointer Interaction (Floor Rings, Click-to-Walk, Phanto Hold-Drag Surface Laser Ruler & Endpoint Editing)
     let downX = 0, downY = 0, downTime = 0, isPointerDown = false, lastHoverRayTime = 0;
     renderer.domElement.addEventListener('pointerdown', (e) => {
       isPointerDown = true;
       downX = e.clientX; downY = e.clientY; downTime = performance.now();
       walkCursor.visible = false;
       closePopovers();
+
+      // 1. Check staged 3D furniture selection/drag first
       if (!measureMode && stagedObjects.length) {
         const rect = renderer.domElement.getBoundingClientRect();
         pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -1342,11 +1467,65 @@
           return;
         }
       }
-      if (measureMode) updateMeasureReticle(e.clientX, e.clientY);
+
+      // 2. Phanto Measure Mode: Press & Hold (~190ms) to:
+      //    (a) Grab & Reposition ANY existing measurement endpoint (A or B) across 3D surfaces
+      //    (b) Pull Point-to-Point directly across surfaces (camera locked while holding!)
+      if (measureMode && modelRoot) {
+        const startX = e.clientX, startY = e.clientY;
+        const hitEp = hitTestEditableEndpoint(startX, startY, 34);
+        if (holdTimer) clearTimeout(holdTimer);
+        holdTimer = setTimeout(() => {
+          holdTimer = null;
+          if (!isPointerDown || !measureMode) return;
+          controls.enabled = false;
+          holdStartedDragged = false;
+          if (hitEp && hitEp.kind === 'measurement') {
+            holdDragMode = 'editEndpoint';
+            editingTarget = hitEp;
+            const curPt = hitEp.which === 'a' ? hitEp.m.a : hitEp.m.b;
+            const curN = hitEp.which === 'a' ? hitEp.m.na : hitEp.m.nb;
+            positionReticleOnSurface(curPt, curN, 0xf59e0b);
+            document.getElementById('measure-text').textContent = lang === 'fr' ? 'Déplacement du point…' : 'Repositioning point…';
+          } else if (hitEp && hitEp.kind === 'pending') {
+            holdDragMode = 'editPending';
+            positionReticleOnSurface(pendingStart, pendingNormal || new THREE.Vector3(0, 1, 0), 0xf59e0b);
+            document.getElementById('measure-text').textContent = lang === 'fr' ? 'Déplacement du point A…' : 'Repositioning Point A…';
+          } else {
+            const surf = raycastVisibleSurface(startX, startY);
+            if (!surf) { controls.enabled = true; return; }
+            holdDragMode = 'dragNew';
+            if (!pendingStart) {
+              const res = snapMeasurePoint(surf.point, surf.normal, null);
+              pendingStart = res.point.clone();
+              pendingNormal = res.normal.clone();
+              pendingMarker = createSurfacePin(pendingStart, pendingNormal, 0x1e6bf1);
+              measureGroup.add(pendingMarker);
+            }
+            holdOriginPt = pendingStart.clone();
+            holdOriginNormal = pendingNormal.clone();
+            positionReticleOnSurface(surf.point, surf.normal, 0x1e6bf1);
+            document.getElementById('measure-text').textContent = lang === 'fr' ? 'Glissez sur la surface jusqu’au point B…' : 'Drag along surface to Point B…';
+          }
+        }, 190);
+      }
     });
-    renderer.domElement.addEventListener('pointercancel', () => { isPointerDown = false; });
+
+    renderer.domElement.addEventListener('pointercancel', () => {
+      isPointerDown = false;
+      cancelHoldMeasure();
+    });
+
     renderer.domElement.addEventListener('pointermove', (e) => {
       if (!modelRoot) return;
+
+      // Cancel pending hold timer if user immediately started orbiting camera (>14px before 190ms)
+      if (holdTimer && Math.hypot(e.clientX - downX, e.clientY - downY) > 14) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+
+      // 1. Dragging a staged 3D furniture object on floor
       if (draggingStagedObj && selectedStagedObj) {
         const rect = renderer.domElement.getBoundingClientRect();
         pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -1359,14 +1538,61 @@
         }
         return;
       }
-      // Never raycast 300k triangles while dragging the camera (keeps 60fps butter smooth!)
+
+      // 2. Active Hold-Drag Surface Measurement or Endpoint Repositioning (camera locked, reticle hugs 3D surface!)
+      if (measureMode && holdDragMode) {
+        const now = performance.now();
+        if (now - lastMeasureDragRayTime < 28) return; // smooth ~35Hz surface tracking
+        lastMeasureDragRayTime = now;
+        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) holdStartedDragged = true;
+
+        if (holdDragMode === 'editEndpoint' && editingTarget) {
+          const otherPt = editingTarget.which === 'a' ? editingTarget.m.b : editingTarget.m.a;
+          const res = updateMeasureReticle(e.clientX, e.clientY, otherPt, editingTarget.m);
+          if (res) {
+            if (editingTarget.which === 'a') {
+              editingTarget.m.a.copy(res.point);
+              editingTarget.m.na.copy(res.normal);
+            } else {
+              editingTarget.m.b.copy(res.point);
+              editingTarget.m.nb.copy(res.normal);
+            }
+            const hex = (res.snapped || res.axisLocked) ? 0x10b981 : 0xf59e0b;
+            rebuildMeasurementVisual(editingTarget.m, hex);
+            document.getElementById('measure-text').textContent = formatMeters(editingTarget.m.a.distanceTo(editingTarget.m.b));
+          }
+          return;
+        }
+
+        if (holdDragMode === 'editPending' && pendingStart) {
+          const res = updateMeasureReticle(e.clientX, e.clientY, null);
+          if (res) {
+            pendingStart.copy(res.point);
+            pendingNormal.copy(res.normal);
+            if (pendingMarker) measureGroup.remove(pendingMarker);
+            pendingMarker = createSurfacePin(pendingStart, pendingNormal, 0xf59e0b);
+            measureGroup.add(pendingMarker);
+          }
+          return;
+        }
+
+        if (holdDragMode === 'dragNew' && pendingStart) {
+          const res = updateMeasureReticle(e.clientX, e.clientY, pendingStart);
+          if (res) {
+            document.getElementById('measure-text').textContent = formatMeters(pendingStart.distanceTo(res.point));
+          }
+          return;
+        }
+      }
+
+      // 3. Never raycast 300k triangles while dragging the camera (keeps 60fps butter smooth!)
       if (isPointerDown) {
         walkCursor.visible = false;
         return;
       }
       if (e.pointerType === 'touch') return;
       const now = performance.now();
-      if (now - lastHoverRayTime < 85) return;
+      if (now - lastHoverRayTime < 75) return;
       lastHoverRayTime = now;
 
       if (measureMode) {
@@ -1384,13 +1610,61 @@
       }
       walkCursor.visible = false;
     });
+
     renderer.domElement.addEventListener('pointerup', (e) => {
       isPointerDown = false;
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+
       if (draggingStagedObj) {
         draggingStagedObj = false;
         controls.enabled = true;
         return;
       }
+
+      // Finish Hold-Drag Measurement or Hold-Drag Endpoint Edit
+      if (measureMode && holdDragMode) {
+        const mode = holdDragMode;
+        const target = editingTarget;
+        const didDrag = holdStartedDragged;
+        cancelHoldMeasure();
+
+        if (mode === 'editEndpoint' && target) {
+          const otherPt = target.which === 'a' ? target.m.b : target.m.a;
+          const res = updateMeasureReticle(e.clientX, e.clientY, otherPt, target.m);
+          if (res) {
+            if (target.which === 'a') { target.m.a.copy(res.point); target.m.na.copy(res.normal); }
+            else { target.m.b.copy(res.point); target.m.nb.copy(res.normal); }
+          }
+          const finalHex = (res && (res.snapped || res.axisLocked)) ? 0x10b981 : 0x1e6bf1;
+          rebuildMeasurementVisual(target.m, finalHex);
+          document.getElementById('measure-text').textContent = formatMeters(target.m.a.distanceTo(target.m.b));
+          return;
+        }
+
+        if (mode === 'editPending' && pendingStart) {
+          if (pendingMarker) measureGroup.remove(pendingMarker);
+          pendingMarker = createSurfacePin(pendingStart, pendingNormal, 0x1e6bf1);
+          measureGroup.add(pendingMarker);
+          document.getElementById('measure-text').textContent = i18n[lang].tapSecond;
+          return;
+        }
+
+        if (mode === 'dragNew' && pendingStart) {
+          const res = updateMeasureReticle(e.clientX, e.clientY, pendingStart);
+          if (didDrag && res && pendingStart.distanceTo(res.point) > 0.04) {
+            const a = pendingStart.clone(), na = pendingNormal.clone();
+            const b = res.point.clone(), nb = res.normal.clone();
+            const accentHex = (res.snapped || res.axisLocked) ? 0x10b981 : 0x1e6bf1;
+            clearPendingDot();
+            commitMeasurementPair(a, na, b, nb, accentHex);
+          } else {
+            // Short hold without dragging: keep Point A pinned cleanly for second point
+            document.getElementById('measure-text').textContent = i18n[lang].tapSecond;
+          }
+          return;
+        }
+      }
+
       if (!modelRoot) return;
       const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
       const elapsed = performance.now() - downTime;
@@ -1401,17 +1675,7 @@
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
 
-      // 1. Check Matterport station floor pucks first in Inside mode
-      if (viewMode === 'inside' && !measureMode && stationPucksGroup.children.length) {
-        const puckHits = raycaster.intersectObjects(stationPucksGroup.children, true);
-        if (puckHits.length && typeof puckHits[0].object.userData.stationIdx === 'number') {
-          stopAutoTour();
-          jumpToStation(puckHits[0].object.userData.stationIdx, true);
-          return;
-        }
-      }
-
-      // 2. Raycast visible 3D LiDAR surface
+      // 1. Raycast visible 3D LiDAR surface
       const hit = raycastVisibleSurface(e.clientX, e.clientY);
       if (!hit) return;
 
@@ -1428,45 +1692,7 @@
           const b = res.point.clone(), nb = res.normal.clone();
           const accentHex = (res.snapped || res.axisLocked) ? 0x10b981 : 0x1e6bf1;
           clearPendingDot();
-          const g = new THREE.Group();
-          const aLift = a.clone().addScaledVector(na, 0.005);
-          const bLift = b.clone().addScaledVector(nb, 0.005);
-          const pinA = createSurfacePin(a, na, accentHex);
-          const pinB = createSurfacePin(b, nb, accentHex);
-          const line = new THREE.Line(
-            new THREE.BufferGeometry().setFromPoints([aLift, bLift]),
-            new THREE.LineBasicMaterial({ color: accentHex, depthTest: false })
-          );
-          line.renderOrder = 997;
-          // Architectural perpendicular tick end-caps
-          const dir = bLift.clone().sub(aLift);
-          if (dir.lengthSq() > 1e-5) {
-            dir.normalize();
-            const tickA = new THREE.Vector3().crossVectors(dir, na);
-            if (tickA.lengthSq() < 1e-4) tickA.set(0, 1, 0);
-            tickA.normalize().multiplyScalar(0.035);
-            const capA = new THREE.Line(
-              new THREE.BufferGeometry().setFromPoints([aLift.clone().sub(tickA), aLift.clone().add(tickA)]),
-              new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false })
-            );
-            const tickB = new THREE.Vector3().crossVectors(dir, nb);
-            if (tickB.lengthSq() < 1e-4) tickB.set(0, 1, 0);
-            tickB.normalize().multiplyScalar(0.035);
-            const capB = new THREE.Line(
-              new THREE.BufferGeometry().setFromPoints([bLift.clone().sub(tickB), bLift.clone().add(tickB)]),
-              new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false })
-            );
-            capA.renderOrder = 998; capB.renderOrder = 998;
-            g.add(capA, capB);
-          }
-          g.add(pinA, pinB, line);
-          measureGroup.add(g);
-          const labelEl = document.createElement('div');
-          labelEl.className = 'measure-tag';
-          labelsRoot.appendChild(labelEl);
-          measurements.push({ a, b, group: g, labelEl });
-          document.getElementById('measure-text').textContent = formatMeters(a.distanceTo(b));
-          if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
+          commitMeasurementPair(a, na, b, nb, accentHex);
         }
         return;
       }
