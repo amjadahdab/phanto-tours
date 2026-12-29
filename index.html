@@ -1241,6 +1241,14 @@
       }
     }
 
+    // Model State
+    let modelRoot = null;
+    let modelBox = new THREE.Box3();
+    let modelCenter = new THREE.Vector3();
+    let modelRadius = 4;
+    let floorY = 0;
+    let viewMode = 'inside'; // 'inside' | 'dollhouse' | 'topdown'
+
     let ceilingCutActive = false;
     let ceilingCutRatio = 0.58;
     const ceilingClipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
