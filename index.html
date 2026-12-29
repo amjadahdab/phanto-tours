@@ -406,13 +406,18 @@
     </button>
   </div>
 
-  <!-- Layers / Render Mode Popover -->
+  <!-- Layers / 3D Floorplan Cutaway Popover -->
   <div class="popover" id="mode-popover">
-    <div class="pop-title" id="lbl-render-mode">Mode d'affichage</div>
+    <div class="pop-title" id="lbl-render-mode">Vue 3D</div>
     <div class="seg-row">
-      <button class="seg-btn active" data-rmode="textured" id="rm-tex">Photo 3D</button>
-      <button class="seg-btn" data-rmode="clay" id="rm-clay">Clay</button>
-      <button class="seg-btn" data-rmode="wire" id="rm-wire">Mesh</button>
+      <button class="seg-btn active" data-layer="photo3d" id="layer-photo3d">Photo 3D</button>
+      <button class="seg-btn" data-layer="floorplan3d" id="layer-fp3d">Floorplan 3D</button>
+    </div>
+    <div id="cut-height-wrap" style="display:none;flex-direction:column;gap:4px;margin-top:2px;">
+      <label style="font-size:11px;font-weight:700;color:rgba(27,25,23,0.60);display:flex;justify-content:space-between;">
+        <span id="lbl-cut-height">Coupe plafond</span><span id="val-cut-height">78%</span>
+      </label>
+      <input type="range" id="cut-height-slider" min="40" max="100" value="78" style="width:100%;accent-color:#1B1917;" />
     </div>
   </div>
 
@@ -420,9 +425,9 @@
   <div class="popover" id="lighting-popover">
     <div class="pop-title" id="lbl-lighting">Éclairage</div>
     <div class="seg-row">
-      <button class="seg-btn active" data-lpreset="daylight">5000K</button>
-      <button class="seg-btn" data-lpreset="warm">Warm</button>
-      <button class="seg-btn" data-lpreset="bright">Bright</button>
+      <button class="seg-btn" data-kelvin="warm">3200K</button>
+      <button class="seg-btn active" data-kelvin="daylight">5000K</button>
+      <button class="seg-btn" data-kelvin="cool">6500K</button>
     </div>
     <label><span id="lbl-bright">Luminosité</span><span id="val-bright">105%</span></label>
     <input type="range" id="lighting-slider" min="65" max="175" value="105" />
@@ -521,14 +526,14 @@
         measure: 'Mesurer',
         photos: 'Photos',
         floorplan: 'Plan 2D',
-        renderMode: "Mode d'affichage",
+        renderMode: 'Vue 3D', cutHeight: 'Coupe plafond', fp3dLabel: 'Plan 3D',
         lighting: 'Éclairage',
         bright: 'Luminosité',
         undo: 'Annuler',
         clear: 'Effacer',
         walkHint: 'Touchez un cercle au sol pour avancer · Glissez pour regarder à 360°',
-        tapFirst: 'Touchez un premier point sur le modèle 3D',
-        tapSecond: 'Touchez un second point pour mesurer',
+        tapFirst: 'Pointez une surface et cliquez pour le point A',
+        tapSecond: 'Visez le point B sur la surface pour mesurer',
         copied: 'Lien de visite copié!',
         stagedNotice: 'Mise en scène virtuelle · Virtual staging (OACIQ)',
         noModel: 'Ouvrez cette page avec un lien de visite publié depuis Phanto.',
@@ -546,14 +551,14 @@
         measure: 'Measure',
         photos: 'Photos',
         floorplan: '2D Plan',
-        renderMode: 'Render Mode',
+        renderMode: '3D View', cutHeight: 'Ceiling Cut', fp3dLabel: 'Floorplan 3D',
         lighting: 'Lighting',
         bright: 'Brightness',
         undo: 'Undo',
         clear: 'Clear',
         walkHint: 'Tap any floor ring to move · Drag to look 360°',
-        tapFirst: 'Tap first point on the 3D model',
-        tapSecond: 'Tap second point to measure',
+        tapFirst: 'Aim at any surface & tap for Point A',
+        tapSecond: 'Aim at Point B on the surface to measure',
         copied: 'Tour link copied!',
         stagedNotice: 'Mise en scène virtuelle · Virtual staging (OACIQ)',
         noModel: 'Open this page via a published virtual tour link from Phanto.',
@@ -584,6 +589,8 @@
       document.getElementById('lbl-photos').textContent = t.photos;
       document.getElementById('lbl-floorplan').textContent = t.floorplan;
       document.getElementById('lbl-render-mode').textContent = t.renderMode;
+      document.getElementById('lbl-cut-height').textContent = t.cutHeight;
+      document.getElementById('layer-fp3d').textContent = t.fp3dLabel;
       document.getElementById('lbl-lighting').textContent = t.lighting;
       document.getElementById('lbl-bright').textContent = t.bright;
       document.getElementById('btn-m-undo').textContent = t.undo;
@@ -606,6 +613,7 @@
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
+    renderer.localClippingEnabled = true;
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -656,15 +664,44 @@
     let modelRadius = 4;
     let floorY = 0;
     let viewMode = 'inside'; // 'inside' | 'dollhouse' | 'topdown'
-    let renderMode = 'textured'; // 'textured' | 'clay' | 'wire'
+    let ceilingCutActive = false;
+    let ceilingCutRatio = 0.78;
+    const ceilingClipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
     let tourCfg = null;
-    const originalMaterials = new Map();
-    const clayMaterial = new THREE.MeshStandardMaterial({
-      color: 0xeae6df, roughness: 0.84, metalness: 0.02, side: THREE.DoubleSide
-    });
-    const wireMaterial = new THREE.MeshBasicMaterial({
-      color: 0x1e6bf1, wireframe: true, transparent: true, opacity: 0.45
-    });
+
+    function updateCeilingClipPlane() {
+      if (!modelRoot) return;
+      const minY = modelBox.min.y;
+      const maxY = modelBox.max.y;
+      const h = Math.max(0.5, maxY - minY);
+      ceilingClipPlane.constant = minY + h * ceilingCutRatio;
+      const activePlanes = ceilingCutActive ? [ceilingClipPlane] : [];
+      modelRoot.traverse((obj) => {
+        if (!obj.isMesh || !obj.visible) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (!m) continue;
+          m.clippingPlanes = activePlanes;
+          m.needsUpdate = true;
+        }
+      });
+      document.querySelectorAll('[data-layer]').forEach(b => {
+        b.classList.toggle('active', (b.dataset.layer === 'floorplan3d') === ceilingCutActive);
+      });
+      document.getElementById('cut-height-wrap').style.display = ceilingCutActive ? 'flex' : 'none';
+      const sub = document.querySelector('.subtitle-static');
+      if (sub) sub.textContent = ceilingCutActive ? 'Floorplan 3D' : 'Photoreal 3D';
+    }
+
+    function setFloorplan3DLayer(enabled) {
+      ceilingCutActive = enabled;
+      updateCeilingClipPlane();
+      if (enabled && viewMode === 'inside') {
+        enterTopDown(true);
+      } else if (!enabled && viewMode === 'topdown') {
+        enterDollhouse(true);
+      }
+    }
 
     // Smooth Camera Glide Animation
     let camAnim = null;
@@ -775,6 +812,8 @@
 
     function enterInside(smooth = true, stationIdx = 0) {
       viewMode = 'inside';
+      ceilingCutActive = false;
+      updateCeilingClipPlane();
       setActiveDock('btn-inside');
       stationPucksGroup.visible = true;
       controls.enablePan = false;
@@ -819,6 +858,8 @@
     function enterTopDown(smooth = true) {
       stopAutoTour();
       viewMode = 'topdown';
+      ceilingCutActive = true;
+      updateCeilingClipPlane();
       walkCursor.visible = false;
       stationPucksGroup.visible = false;
       setActiveDock('btn-topdown');
@@ -896,17 +937,164 @@
       }
     }
 
-    // Multi-Measurement 3D Ruler
+    // Phanto iOS-Grade Surface-Aligned 3D Laser Measurement
     let measureMode = false;
     let pendingStart = null;
-    let pendingDot = null;
+    let pendingNormal = null;
+    let pendingMarker = null;
+    let previewEnd = null;
     const measurements = [];
     const measureGroup = new THREE.Group();
     scene.add(measureGroup);
     const labelsRoot = document.getElementById('measure-labels');
 
+    // Live surface-normal-aligned laser reticle (hugs walls/floors/objects)
+    const Z_AXIS = new THREE.Vector3(0, 0, 1);
+    const measureReticle = new THREE.Group();
+    const retOuterMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.96, depthTest: false });
+    const retInnerMat = new THREE.MeshBasicMaterial({ color: 0x1e6bf1, side: THREE.DoubleSide, transparent: true, opacity: 0.98, depthTest: false });
+    const retRing = new THREE.Mesh(new THREE.RingGeometry(0.036, 0.052, 32), retOuterMat);
+    const retHalo = new THREE.Mesh(new THREE.RingGeometry(0.052, 0.060, 32), new THREE.MeshBasicMaterial({ color: 0x1b1917, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthTest: false }));
+    const retDot = new THREE.Mesh(new THREE.CircleGeometry(0.012, 20), retInnerMat);
+    measureReticle.add(retHalo, retRing, retDot);
+    measureReticle.visible = false;
+    measureReticle.renderOrder = 1002;
+    scene.add(measureReticle);
+
+    // Live rubber-band preview line + floating live distance tag
+    const previewLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const previewLineMat = new THREE.LineBasicMaterial({ color: 0x1e6bf1, depthTest: false, transparent: true, opacity: 0.92 });
+    const previewLine = new THREE.Line(previewLineGeo, previewLineMat);
+    previewLine.visible = false;
+    previewLine.renderOrder = 1000;
+    scene.add(previewLine);
+
+    const previewTagEl = document.createElement('div');
+    previewTagEl.className = 'measure-tag';
+    previewTagEl.style.display = 'none';
+    previewTagEl.style.background = 'rgba(30, 107, 241, 0.95)';
+    labelsRoot.appendChild(previewTagEl);
+
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+
+    function createSurfacePin(point, normal, colorHex = 0x1e6bf1) {
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.018, 0.030, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false })
+      );
+      const core = new THREE.Mesh(
+        new THREE.CircleGeometry(0.018, 24),
+        new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, depthTest: false })
+      );
+      g.add(ring, core);
+      const n = (normal && normal.lengthSq() > 1e-4) ? normal.clone().normalize() : new THREE.Vector3(0, 1, 0);
+      g.position.copy(point).addScaledVector(n, 0.004);
+      g.quaternion.setFromUnitVectors(Z_AXIS, n);
+      g.renderOrder = 999;
+      return g;
+    }
+
+    function raycastVisibleSurface(clientX, clientY) {
+      if (!modelRoot) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObject(modelRoot, true);
+      for (const h of hits) {
+        if (!h.object.visible) continue;
+        if (ceilingCutActive && h.point.y > ceilingClipPlane.constant + 0.002) continue;
+        const n = h.face
+          ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize()
+          : new THREE.Vector3(0, 1, 0);
+        // Ensure normal faces the viewer camera
+        const toCam = camera.position.clone().sub(h.point);
+        if (n.dot(toCam) < 0) n.negate();
+        return { point: h.point.clone(), normal: n, rawHit: h };
+      }
+      return null;
+    }
+
+    function snapMeasurePoint(rawPoint, rawNormal, anchorStart) {
+      let pt = rawPoint.clone();
+      let snapped = false;
+      let axisLocked = false;
+      // 1. Magnetic snap to existing measurement endpoints (within 7 cm)
+      for (const m of measurements) {
+        for (const ep of [m.a, m.b]) {
+          if (pt.distanceTo(ep) < 0.07) {
+            pt.copy(ep);
+            snapped = true;
+            break;
+          }
+        }
+        if (snapped) break;
+      }
+      // 2. Laser-level horizontal/vertical axis snap (within 5 degrees) when pulling from Point A
+      if (!snapped && anchorStart) {
+        const d = pt.clone().sub(anchorStart);
+        const len = d.length();
+        if (len > 0.08) {
+          const sin5 = Math.sin(5 * Math.PI / 180);
+          if (Math.abs(d.y) / len < sin5) { pt.y = anchorStart.y; axisLocked = true; }
+          else if (Math.hypot(d.x, d.z) / len < sin5) { pt.x = anchorStart.x; pt.z = anchorStart.z; axisLocked = true; }
+        }
+      }
+      return { point: pt, normal: rawNormal, snapped, axisLocked };
+    }
+
+    function updateMeasureReticle(clientX, clientY) {
+      const hit = raycastVisibleSurface(clientX, clientY);
+      if (!hit) {
+        measureReticle.visible = false;
+        previewLine.visible = false;
+        previewTagEl.style.display = 'none';
+        previewEnd = null;
+        return null;
+      }
+      const res = snapMeasurePoint(hit.point, hit.normal, pendingStart);
+      const lift = res.point.clone().addScaledVector(res.normal, 0.004);
+      measureReticle.position.copy(lift);
+      measureReticle.quaternion.setFromUnitVectors(Z_AXIS, res.normal);
+      // Scale reticle subtly with camera distance so it stays crisp up close & far away
+      const distCam = camera.position.distanceTo(res.point);
+      const s = Math.max(0.55, Math.min(2.2, distCam * 0.24));
+      measureReticle.scale.setScalar(s);
+      const accentHex = (res.snapped || res.axisLocked) ? 0x10b981 : 0x1e6bf1;
+      retInnerMat.color.setHex(accentHex);
+      measureReticle.visible = true;
+
+      if (pendingStart) {
+        previewEnd = res.point.clone();
+        const aLift = pendingStart.clone().addScaledVector(pendingNormal || res.normal, 0.005);
+        const bLift = res.point.clone().addScaledVector(res.normal, 0.005);
+        previewLine.geometry.setFromPoints([aLift, bLift]);
+        previewLineMat.color.setHex(accentHex);
+        previewLine.visible = true;
+        previewTagEl.style.background = (res.snapped || res.axisLocked) ? 'rgba(16, 185, 129, 0.95)' : 'rgba(30, 107, 241, 0.95)';
+        updatePreviewTag();
+      } else {
+        previewLine.visible = false;
+        previewTagEl.style.display = 'none';
+        previewEnd = null;
+      }
+      return res;
+    }
+
+    function updatePreviewTag() {
+      if (!pendingStart || !previewEnd) { previewTagEl.style.display = 'none'; return; }
+      const mid = pendingStart.clone().add(previewEnd).multiplyScalar(0.5);
+      mid.project(camera);
+      const visible = mid.z < 1.0 && mid.z > -1.0;
+      previewTagEl.style.display = visible ? 'block' : 'none';
+      if (visible) {
+        previewTagEl.textContent = formatMeters(pendingStart.distanceTo(previewEnd));
+        previewTagEl.style.left = `${(mid.x * 0.5 + 0.5) * window.innerWidth}px`;
+        previewTagEl.style.top = `${(-mid.y * 0.5 + 0.5) * window.innerHeight - 10}px`;
+      }
+    }
 
     function formatMeters(m) {
       if (unit === 'm') return `${m.toFixed(2)} m`;
@@ -928,10 +1116,15 @@
           m.labelEl.style.top = `${(-mid.y * 0.5 + 0.5) * h - 8}px`;
         }
       }
+      if (measureMode && pendingStart && previewEnd) updatePreviewTag();
     }
     function clearPendingDot() {
-      if (pendingDot) { measureGroup.remove(pendingDot); pendingDot = null; }
+      if (pendingMarker) { measureGroup.remove(pendingMarker); pendingMarker = null; }
       pendingStart = null;
+      pendingNormal = null;
+      previewEnd = null;
+      previewLine.visible = false;
+      previewTagEl.style.display = 'none';
     }
     function undoLastMeasure() {
       if (pendingStart) { clearPendingDot(); document.getElementById('measure-text').textContent = i18n[lang].tapFirst; return; }
@@ -945,27 +1138,27 @@
       document.getElementById('measure-text').textContent = i18n[lang].tapFirst;
     }
 
-    // Pointer Interaction (Floor Rings, Click-to-Walk, 3D Ruler)
+    // Pointer Interaction (Floor Rings, Click-to-Walk, Surface-Aligned 3D Laser Ruler)
     let downX = 0, downY = 0, downTime = 0;
     renderer.domElement.addEventListener('pointerdown', (e) => {
       downX = e.clientX; downY = e.clientY; downTime = performance.now();
       closePopovers();
+      if (measureMode) updateMeasureReticle(e.clientX, e.clientY);
     });
     renderer.domElement.addEventListener('pointermove', (e) => {
-      if (!modelRoot || viewMode !== 'inside' || measureMode) { walkCursor.visible = false; return; }
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObject(modelRoot, true);
-      if (hits.length) {
-        const hit = hits[0];
-        const normal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
-        if (normal.y > 0.65 && hit.point.y < floorY + 0.75) {
-          walkCursor.position.copy(hit.point).add(new THREE.Vector3(0, 0.015, 0));
-          walkCursor.visible = true;
-          return;
-        }
+      if (!modelRoot) return;
+      if (measureMode) {
+        walkCursor.visible = false;
+        updateMeasureReticle(e.clientX, e.clientY);
+        return;
+      }
+      measureReticle.visible = false;
+      if (viewMode !== 'inside') { walkCursor.visible = false; return; }
+      const hit = raycastVisibleSurface(e.clientX, e.clientY);
+      if (hit && hit.normal.y > 0.65 && hit.point.y < floorY + 0.75) {
+        walkCursor.position.copy(hit.point).add(new THREE.Vector3(0, 0.015, 0));
+        walkCursor.visible = true;
+        return;
       }
       walkCursor.visible = false;
     });
@@ -990,38 +1183,55 @@
         }
       }
 
-      // 2. Raycast 3D LiDAR mesh
-      const hits = raycaster.intersectObject(modelRoot, true);
-      if (!hits.length) return;
-      const hit = hits[0];
-      const pt = hit.point.clone();
+      // 2. Raycast visible 3D LiDAR surface
+      const hit = raycastVisibleSurface(e.clientX, e.clientY);
+      if (!hit) return;
 
       if (measureMode) {
+        const res = snapMeasurePoint(hit.point, hit.normal, pendingStart);
         if (!pendingStart) {
-          pendingStart = pt;
-          pendingDot = new THREE.Mesh(
-            new THREE.SphereGeometry(0.032, 16, 16),
-            new THREE.MeshBasicMaterial({ color: 0x1e6bf1, depthTest: false })
-          );
-          pendingDot.position.copy(pt);
-          pendingDot.renderOrder = 998;
-          measureGroup.add(pendingDot);
+          pendingStart = res.point.clone();
+          pendingNormal = res.normal.clone();
+          pendingMarker = createSurfacePin(pendingStart, pendingNormal, 0x1e6bf1);
+          measureGroup.add(pendingMarker);
           document.getElementById('measure-text').textContent = i18n[lang].tapSecond;
         } else {
-          const a = pendingStart.clone(), b = pt;
+          const a = pendingStart.clone(), na = pendingNormal.clone();
+          const b = res.point.clone(), nb = res.normal.clone();
+          const accentHex = (res.snapped || res.axisLocked) ? 0x10b981 : 0x1e6bf1;
           clearPendingDot();
           const g = new THREE.Group();
-          const dotMat = new THREE.MeshBasicMaterial({ color: 0x1e6bf1, depthTest: false });
-          const d1 = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 16), dotMat);
-          const d2 = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 16), dotMat);
-          d1.position.copy(a); d2.position.copy(b);
-          d1.renderOrder = 998; d2.renderOrder = 998;
+          const aLift = a.clone().addScaledVector(na, 0.005);
+          const bLift = b.clone().addScaledVector(nb, 0.005);
+          const pinA = createSurfacePin(a, na, accentHex);
+          const pinB = createSurfacePin(b, nb, accentHex);
           const line = new THREE.Line(
-            new THREE.BufferGeometry().setFromPoints([a, b]),
-            new THREE.LineBasicMaterial({ color: 0x1e6bf1, depthTest: false })
+            new THREE.BufferGeometry().setFromPoints([aLift, bLift]),
+            new THREE.LineBasicMaterial({ color: accentHex, depthTest: false })
           );
           line.renderOrder = 997;
-          g.add(d1, d2, line);
+          // Architectural perpendicular tick end-caps
+          const dir = bLift.clone().sub(aLift);
+          if (dir.lengthSq() > 1e-5) {
+            dir.normalize();
+            const tickA = new THREE.Vector3().crossVectors(dir, na);
+            if (tickA.lengthSq() < 1e-4) tickA.set(0, 1, 0);
+            tickA.normalize().multiplyScalar(0.035);
+            const capA = new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints([aLift.clone().sub(tickA), aLift.clone().add(tickA)]),
+              new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false })
+            );
+            const tickB = new THREE.Vector3().crossVectors(dir, nb);
+            if (tickB.lengthSq() < 1e-4) tickB.set(0, 1, 0);
+            tickB.normalize().multiplyScalar(0.035);
+            const capB = new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints([bLift.clone().sub(tickB), bLift.clone().add(tickB)]),
+              new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false })
+            );
+            capA.renderOrder = 998; capB.renderOrder = 998;
+            g.add(capA, capB);
+          }
+          g.add(pinA, pinB, line);
           measureGroup.add(g);
           const labelEl = document.createElement('div');
           labelEl.className = 'measure-tag';
@@ -1034,10 +1244,9 @@
       }
 
       if (viewMode === 'inside') {
-        const normal = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
-        if (normal.y > 0.55 || pt.y < floorY + 0.85) {
+        if (hit.normal.y > 0.55 || hit.point.y < floorY + 0.85) {
           stopAutoTour();
-          glideToFloorPoint(pt);
+          glideToFloorPoint(hit.point);
         }
       }
     });
@@ -1056,26 +1265,20 @@
       }
     });
 
-    // Render Mode Switching (Textured / Clay / Wire)
-    function setRenderMode(mode) {
-      if (!modelRoot) return;
-      renderMode = mode;
-      document.querySelectorAll('[data-rmode]').forEach(b => b.classList.toggle('active', b.dataset.rmode === mode));
-      modelRoot.traverse((obj) => {
-        if (!obj.isMesh) return;
-        if (!originalMaterials.has(obj)) originalMaterials.set(obj, obj.material);
-        if (mode === 'clay') obj.material = clayMaterial;
-        else if (mode === 'wire') obj.material = wireMaterial;
-        else obj.material = originalMaterials.get(obj);
-      });
-    }
-
-    // Lighting Kelvin Presets
+    // Lighting Kelvin Presets + Dynamic 5000K Badge
     function setLightingKelvin(preset) {
       document.querySelectorAll('[data-kelvin]').forEach(b => b.classList.toggle('active', b.dataset.kelvin === preset));
-      if (preset === 'warm') { keyLight.color.setHex(0xffe4c4); ambient.color.setHex(0xfff5ea); }
-      else if (preset === 'cool') { keyLight.color.setHex(0xeef6ff); ambient.color.setHex(0xf4f9ff); }
-      else { keyLight.color.setHex(0xfffaf2); ambient.color.setHex(0xffffff); }
+      const badge = document.getElementById('light-badge-kelvin');
+      if (preset === 'warm') {
+        keyLight.color.setHex(0xffe4c4); ambient.color.setHex(0xfff5ea);
+        if (badge) badge.textContent = '3200K';
+      } else if (preset === 'cool') {
+        keyLight.color.setHex(0xeef6ff); ambient.color.setHex(0xf4f9ff);
+        if (badge) badge.textContent = '6500K';
+      } else {
+        keyLight.color.setHex(0xfffaf2); ambient.color.setHex(0xffffff);
+        if (badge) badge.textContent = '5000K';
+      }
     }
 
     function closePopovers() {
@@ -1285,8 +1488,53 @@
         cfg.glb_url,
         async (gltf) => {
           modelRoot = gltf.scene;
+          // 1. Detect if photoreal textured meshes exist in this GLB
+          let hasPhotorealTexture = false;
+          modelRoot.traverse((obj) => {
+            if (!obj.isMesh) return;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m && m.map && m.map.image && m.map.image.width > 64) {
+                hasPhotorealTexture = true;
+              }
+            }
+          });
+          // 2. Enforce FrontSide backface culling (hide outside of walls in Dollhouse/Orbit)
+          //    and strip synthetic mirror quads (32x32 solid silver) & CAD wall helper nodes.
+          const helperNameRe = /mirror|cad|roomplan|wall_infill|defurnish|structural_wall|helper/i;
+          modelRoot.traverse((obj) => {
+            if (helperNameRe.test(obj.name || '')) {
+              obj.visible = false;
+              return;
+            }
+            if (!obj.isMesh) return;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            let isSyntheticHelper = false;
+            for (const m of mats) {
+              if (!m) continue;
+              if (helperNameRe.test(m.name || '')) { isSyntheticHelper = true; break; }
+              if (hasPhotorealTexture) {
+                if (!m.map) {
+                  isSyntheticHelper = true; break;
+                }
+                const img = m.map.image;
+                if (img && img.width <= 64 && img.height <= 64) {
+                  isSyntheticHelper = true; break;
+                }
+              }
+              m.side = THREE.FrontSide;
+              m.needsUpdate = true;
+            }
+            if (isSyntheticHelper) {
+              obj.visible = false;
+            }
+          });
           scene.add(modelRoot);
-          modelBox.setFromObject(modelRoot);
+          modelBox.makeEmpty();
+          modelRoot.traverse((obj) => {
+            if (obj.isMesh && obj.visible) modelBox.expandByObject(obj);
+          });
+          if (modelBox.isEmpty()) modelBox.setFromObject(modelRoot);
           modelBox.getCenter(modelCenter);
           const size = new THREE.Vector3();
           modelBox.getSize(size);
@@ -1330,9 +1578,15 @@
       closePopovers();
       if (!open) { pop.style.display = 'flex'; document.getElementById('btn-modes').classList.add('active'); }
     };
-    document.querySelectorAll('[data-rmode]').forEach(b => {
-      b.onclick = () => setRenderMode(b.dataset.rmode);
+    document.querySelectorAll('[data-layer]').forEach(b => {
+      b.onclick = () => setFloorplan3DLayer(b.dataset.layer === 'floorplan3d');
     });
+    document.getElementById('cut-height-slider').oninput = (e) => {
+      const pct = Number(e.target.value);
+      ceilingCutRatio = pct / 100;
+      document.getElementById('val-cut-height').textContent = `${pct}%`;
+      updateCeilingClipPlane();
+    };
 
     document.getElementById('btn-light').onclick = (e) => {
       e.stopPropagation();
@@ -1385,6 +1639,7 @@
         bar.style.display = 'flex';
       } else {
         clearPendingDot();
+        measureReticle.visible = false;
         bar.style.display = 'none';
       }
     };
