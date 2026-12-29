@@ -667,7 +667,7 @@
     </div>
   </div>
 
-  <!-- Phanto iOS DigitalTwinFloorsControlPanel (1:1 Match with iOS App) -->
+  <!-- Phanto Client Layers Panel: [ 3D Floorplan | LiDAR ] + View-Only Furniture Hide/Show in 3D Floorplan -->
   <div class="popover" id="mode-popover">
     <div class="layers-head">
       <span class="layers-head-title" id="lbl-render-mode">Layers</span>
@@ -676,49 +676,21 @@
       </button>
     </div>
     <div class="layers-scroll">
-      <!-- Mode Switcher Pill: [ 3D Floorplan | LiDAR ] -->
       <div class="mode-switcher-pill">
         <button class="mode-tab-btn" data-pres="floorplan3d" id="layer-fp3d">3D Floorplan</button>
         <button class="mode-tab-btn active" data-pres="photoreal" id="pres-photoreal">LiDAR</button>
       </div>
 
-      <!-- ARCHITECTURE Section (Eye Toggle Rows matching app) -->
-      <div class="layer-list">
-        <div class="layer-sec-label">ARCHITECTURE</div>
-        <div class="eye-row" id="row-arch-ceiling">
-          <button class="eye-row-title" id="btn-arch-ceiling-lbl">Ceiling</button>
-          <button class="eye-btn" id="btn-arch-ceiling" title="Toggle Ceiling"></button>
-        </div>
-        <div class="eye-row" id="row-arch-walls">
-          <button class="eye-row-title" id="btn-arch-walls-lbl">Walls</button>
-          <button class="eye-btn" id="btn-arch-walls" title="Toggle Walls"></button>
-        </div>
-        <div class="eye-row" id="row-arch-flooronly">
-          <button class="eye-row-title" id="btn-arch-flooronly-lbl">Floor Only</button>
-          <button class="eye-btn off" id="btn-arch-flooronly" title="Toggle Floor Only"></button>
-        </div>
-        <div class="eye-row" id="row-arch-walkpath">
-          <button class="eye-row-title" id="btn-arch-walkpath-lbl">Scan Path</button>
-          <button class="eye-btn off" id="btn-arch-walkpath" title="Toggle Scan Path"></button>
-        </div>
-        <div id="cut-height-wrap" style="display:none;flex-direction:column;gap:5px;padding:4px 6px 2px;">
-          <div style="font-size:10px;font-weight:700;color:rgba(23,22,20,0.52);display:flex;justify-content:space-between;font-family:ui-monospace,'SF Mono',monospace;">
-            <span id="lbl-cut-height">Ceiling Cut</span><span id="val-cut-height">68%</span>
+      <div id="layers-fp-objects-wrap" style="display:none;flex-direction:column;gap:10px;">
+        <div class="layer-divider"></div>
+        <div class="layer-list">
+          <div class="obj-sec-head">
+            <span class="layer-sec-label" id="lbl-objects-count" style="padding:0;">FURNITURE (0)</span>
+            <span style="flex:1;"></span>
+            <button class="obj-hdr-pill def" id="btn-layers-toggle-all" title="Hide / Show All Furniture">Hide All</button>
           </div>
-          <input type="range" id="cut-height-slider" min="40" max="100" value="68" />
+          <div id="layers-objects-list"></div>
         </div>
-      </div>
-
-      <div class="layer-divider"></div>
-
-      <!-- OBJECTS (N) Dynamic Layer List (Default + Add + Individual Eye & Select/Edit/Delete) -->
-      <div class="layer-list">
-        <div class="obj-sec-head">
-          <span class="layer-sec-label" id="lbl-objects-count" style="padding:0;">OBJECTS (0)</span>
-          <span style="flex:1;"></span>
-          <button class="obj-hdr-pill def" id="btn-layers-default" title="Show All Objects">↺ Show All</button>
-        </div>
-        <div id="layers-objects-list"></div>
       </div>
     </div>
   </div>
@@ -886,7 +858,6 @@
       document.getElementById('lbl-measure').textContent = t.measure;
       document.getElementById('lbl-floorplan').textContent = t.floorplan;
       document.getElementById('lbl-render-mode').textContent = t.renderMode;
-      document.getElementById('lbl-cut-height').textContent = t.cutHeight;
       document.getElementById('layer-fp3d').textContent = t.fp3dLabel;
       document.getElementById('lbl-lighting').textContent = t.lighting;
       document.getElementById('lbl-bright').textContent = t.bright;
@@ -1659,6 +1630,7 @@
       }
       syncFloorplan3DVisuals();
       updateRealRoomLabels();
+      if (typeof renderLayersObjectsList === 'function') renderLayersObjectsList();
     }
 
     function syncFloorplan3DVisuals() {
@@ -1699,11 +1671,6 @@
           m.needsUpdate = true;
         }
       });
-      document.getElementById('cut-height-wrap').style.display = ceilingCutActive ? 'flex' : 'none';
-      const slider = document.getElementById('cut-height-slider');
-      const valLbl = document.getElementById('val-cut-height');
-      if (slider) slider.value = String(Math.round(ceilingCutRatio * 100));
-      if (valLbl) valLbl.textContent = `${Math.round(ceilingCutRatio * 100)}%`;
       syncFloorplan3DVisuals();
     }
 
@@ -3276,54 +3243,34 @@
     const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
     const EYE_OFF_SVG = '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 
-    let archWallsVisible = true;
-    let archFloorOnlyActive = false;
-
     function syncArchitectureEyeRows() {
-      const ceilOn = !ceilingCutActive;
-      const setEye = (btnId, rowId, isOn) => {
-        const b = document.getElementById(btnId);
-        const r = document.getElementById(rowId);
-        if (b) { b.innerHTML = isOn ? EYE_OPEN_SVG : EYE_OFF_SVG; b.classList.toggle('off', !isOn); }
-        if (r) r.classList.toggle('is-hidden', !isOn);
-      };
-      setEye('btn-arch-ceiling', 'row-arch-ceiling', ceilOn);
-      setEye('btn-arch-walls', 'row-arch-walls', archWallsVisible && !archFloorOnlyActive);
-      setEye('btn-arch-flooronly', 'row-arch-flooronly', archFloorOnlyActive);
-      setEye('btn-arch-walkpath', 'row-arch-walkpath', walkPathLayerEnabled);
-
-      // Apply walls / floor-only visibility to real 3D Floorplan walls & objects
-      if (archFP3DGroup) {
-        archFP3DGroup.children.forEach((child) => {
-          if (child === archFP3DFurnitureGroup) return;
-          if (child.userData && child.userData.isArchWall) {
-            child.visible = archWallsVisible && !archFloorOnlyActive;
-          }
-        });
-      }
-      if (archFloorOnlyActive) {
-        ceilingCutActive = true;
-        ceilingCutRatio = 0.16;
-        updateCeilingClipPlane();
-      }
+      const wrap = document.getElementById('layers-fp-objects-wrap');
+      if (wrap) wrap.style.display = (presentationLayer === 'floorplan3d') ? 'flex' : 'none';
     }
 
     function getAllLayerObjects() {
-      const all = [];
-      archFP3DFurnitureGroup.children.forEach((o) => all.push(o));
-      stagedObjects.forEach((o) => { if (!all.includes(o)) all.push(o); });
-      return all;
+      return [...archFP3DFurnitureGroup.children];
     }
 
     function renderLayersObjectsList() {
+      syncArchitectureEyeRows();
       const listEl = document.getElementById('layers-objects-list');
       const countEl = document.getElementById('lbl-objects-count');
+      const toggleAllBtn = document.getElementById('btn-layers-toggle-all');
       if (!listEl) return;
       const objs = getAllLayerObjects();
-      if (countEl) countEl.textContent = `OBJECTS (${objs.length})`;
+      if (countEl) countEl.textContent = `${lang === 'fr' ? 'MOBILIER' : 'FURNITURE'} (${objs.length})`;
+
+      const anyVisible = objs.some((o) => o.visible !== false);
+      if (toggleAllBtn) {
+        toggleAllBtn.style.display = objs.length ? 'inline-flex' : 'none';
+        toggleAllBtn.textContent = anyVisible
+          ? (lang === 'fr' ? 'Tout masquer' : 'Hide All')
+          : (lang === 'fr' ? 'Tout afficher' : 'Show All');
+      }
 
       if (!objs.length) {
-        listEl.innerHTML = `<div class="obj-empty-box"><p>${lang === 'fr' ? 'Aucun objet 3D dans ce plan' : 'No 3D objects in this floorplan'}</p></div>`;
+        listEl.innerHTML = `<div class="obj-empty-box"><p>${lang === 'fr' ? 'Aucun mobilier détecté' : 'No furniture detected'}</p></div>`;
         return;
       }
 
@@ -3344,7 +3291,7 @@
         const eyeBtn = document.createElement('button');
         eyeBtn.className = `eye-btn${isVis ? '' : ' off'}`;
         eyeBtn.innerHTML = isVis ? EYE_OPEN_SVG : EYE_OFF_SVG;
-        eyeBtn.title = isVis ? 'Hide object' : 'Show object';
+        eyeBtn.title = isVis ? 'Hide' : 'Show';
         eyeBtn.onclick = (e) => {
           e.stopPropagation();
           obj.visible = !isVis;
@@ -3356,71 +3303,20 @@
       });
     }
 
-    function resetLayerObjectsToDefault() {
-      archFP3DFurnitureGroup.children.forEach((o) => { o.visible = true; });
-      archWallsVisible = true;
-      archFloorOnlyActive = false;
-      furnishingMode = 'furnished';
-      applyPresentationAndFurnishing();
-      syncArchitectureEyeRows();
-      renderLayersObjectsList();
-    }
-
     document.getElementById('btn-layers-done').onclick = () => closePopovers();
     document.querySelectorAll('[data-pres]').forEach(b => {
       b.onclick = () => {
         setFloorplan3DLayer(b.dataset.pres === 'floorplan3d');
-        syncArchitectureEyeRows();
+        renderLayersObjectsList();
       };
     });
-    const toggleCeilingAction = () => {
-      archFloorOnlyActive = false;
-      ceilingCutActive = !ceilingCutActive;
-      if (ceilingCutActive && ceilingCutRatio > 0.85) ceilingCutRatio = 0.68;
-      updateCeilingClipPlane();
-      syncArchitectureEyeRows();
+    document.getElementById('btn-layers-toggle-all').onclick = () => {
+      const objs = getAllLayerObjects();
+      const anyVisible = objs.some((o) => o.visible !== false);
+      objs.forEach((o) => { o.visible = !anyVisible; });
+      renderLayersObjectsList();
     };
-    document.getElementById('btn-arch-ceiling').onclick = toggleCeilingAction;
-    document.getElementById('btn-arch-ceiling-lbl').onclick = toggleCeilingAction;
-
-    const toggleWallsAction = () => {
-      archFloorOnlyActive = false;
-      archWallsVisible = !archWallsVisible;
-      syncArchitectureEyeRows();
-    };
-    document.getElementById('btn-arch-walls').onclick = toggleWallsAction;
-    document.getElementById('btn-arch-walls-lbl').onclick = toggleWallsAction;
-
-    const toggleFloorOnlyAction = () => {
-      archFloorOnlyActive = !archFloorOnlyActive;
-      if (!archFloorOnlyActive) {
-        ceilingCutActive = false;
-        ceilingCutRatio = 0.68;
-        updateCeilingClipPlane();
-      }
-      syncArchitectureEyeRows();
-    };
-    document.getElementById('btn-arch-flooronly').onclick = toggleFloorOnlyAction;
-    document.getElementById('btn-arch-flooronly-lbl').onclick = toggleFloorOnlyAction;
-
-    const toggleWalkPathAction = () => {
-      walkPathLayerEnabled = !walkPathLayerEnabled;
-      walkPathGroup.visible = walkPathLayerEnabled;
-      syncArchitectureEyeRows();
-    };
-    document.getElementById('btn-arch-walkpath').onclick = toggleWalkPathAction;
-    document.getElementById('btn-arch-walkpath-lbl').onclick = toggleWalkPathAction;
-
-    document.getElementById('btn-layers-default').onclick = resetLayerObjectsToDefault;
-
-    syncArchitectureEyeRows();
     renderLayersObjectsList();
-    document.getElementById('cut-height-slider').oninput = (e) => {
-      const pct = Number(e.target.value);
-      ceilingCutRatio = pct / 100;
-      document.getElementById('val-cut-height').textContent = `${pct}%`;
-      updateCeilingClipPlane();
-    };
 
     document.getElementById('btn-light').onclick = (e) => {
       e.stopPropagation();
