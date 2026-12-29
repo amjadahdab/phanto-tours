@@ -64,18 +64,13 @@
       max-width: min(420px, 58vw);
     }
     .title-row { display: flex; align-items: center; gap: 8px; }
-    .live-dot {
-      width: 6px; height: 6px; border-radius: 999px; flex: 0 0 auto;
-      background: #10b981;
-      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.20);
-    }
     #tour-title {
       font-size: 16px; font-weight: 700; color: var(--ink);
       letter-spacing: -0.35px; line-height: 1.15;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       text-shadow: 0 1px 12px rgba(241, 241, 241, 0.92);
     }
-    .title-sub-row { display: flex; align-items: center; gap: 7px; padding-left: 14px; }
+    .title-sub-row { display: flex; align-items: center; gap: 7px; padding-left: 0; }
     .subtitle-static {
       font-size: 10px; font-weight: 700; text-transform: uppercase;
       letter-spacing: 0.95px; color: var(--ink-muted);
@@ -622,7 +617,6 @@
   <div class="hud-top">
     <div class="top-brand-island">
       <div class="title-row">
-        <span class="live-dot"></span>
         <div id="tour-title">Visite 3D</div>
       </div>
       <div class="title-sub-row">
@@ -848,7 +842,34 @@
       document.getElementById('btn-unit').textContent = unit === 'ft' ? 'ft / in' : 'm';
       if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
       if (roomLabelEls.length) updateRealRoomLabels();
+      refreshTourTitle();
       refreshMetaPill();
+    }
+
+    function resolveTourDisplayTitle(cfg) {
+      const candidates = [
+        cfg && cfg.location_address,
+        cfg && cfg.address,
+        cfg && cfg.title
+      ];
+      for (const raw of candidates) {
+        if (!raw || typeof raw !== 'string') continue;
+        const cleaned = raw.trim();
+        if (!cleaned) continue;
+        // Hide raw internal auto-generated scan filenames like "Phanto_Scan_2026-12-17_1838"
+        if (/^Phanto_Scan_\d{4}-\d{2}-\d{2}/i.test(cleaned)) continue;
+        if (/^(BIM Mode Scan|LiDAR Scan)/i.test(cleaned)) continue;
+        return cleaned;
+      }
+      return lang === 'fr' ? 'Visite Virtuelle 3D' : '3D Virtual Tour';
+    }
+
+    function refreshTourTitle() {
+      const el = document.getElementById('tour-title');
+      if (!el) return;
+      const displayTitle = resolveTourDisplayTitle(tourCfg);
+      el.textContent = displayTitle;
+      document.title = `${displayTitle} · 3D Virtual Tour`;
     }
 
     // Three.js Scene
@@ -2923,7 +2944,7 @@
           room_count: 5,
           brand_name: 'Phanto Realty'
         };
-        document.getElementById('tour-title').textContent = tourCfg.title;
+        refreshTourTitle();
         refreshMetaPill();
         const demoGroup = new THREE.Group();
         const floorMat = new THREE.MeshStandardMaterial({ color: 0xd8c3a5, roughness: 0.72 });
@@ -2984,8 +3005,7 @@
         return;
       }
 
-      document.getElementById('tour-title').textContent = cfg.title || 'Visite 3D';
-      document.title = `${cfg.title || 'Visite 3D'} · 3D Virtual Tour`;
+      refreshTourTitle();
       refreshMetaPill();
 
       // Centris MLS rule: NEVER show broker/agency branding when ?mls=unbranded
