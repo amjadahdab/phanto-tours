@@ -774,6 +774,156 @@
     let autoTourPlaying = false;
     let autoTourTimer = null;
 
+    // =========================================================================
+    // True Matterport First-Person 360° Walkthrough + Real 360° Photo Dome
+    // (100% separate from OrbitControls used in Dollhouse / Floorplan 3D!)
+    // =========================================================================
+    let fpYaw = 0;           // radians around +Y
+    let fpPitch = 0;         // radians up/down [-72 deg, +72 deg]
+    let fpYawVel = 0;
+    let fpPitchVel = 0;
+    let fpDraggingLook = false;
+    let fpLastX = 0, fpLastY = 0;
+    let fpPos = new THREE.Vector3();
+
+    const photo360Group = new THREE.Group();
+    photo360Group.visible = false;
+    scene.add(photo360Group);
+    const photo360Materials = [];
+    let photo360DomeAlpha = 0.0;
+    let photo360TargetAlpha = 0.0;
+    let photo360Ready = false;
+    let photoPosOffset = new THREE.Vector3();
+
+    function applyFirstPersonCamera() {
+      const cosP = Math.cos(fpPitch);
+      const lookDir = new THREE.Vector3(
+        Math.sin(fpYaw) * cosP,
+        Math.sin(fpPitch),
+        -Math.cos(fpYaw) * cosP
+      );
+      camera.position.copy(fpPos);
+      camera.lookAt(fpPos.clone().add(lookDir));
+      photo360Group.position.copy(fpPos);
+    }
+
+    function buildCurvedPhotoPatchGeometry(fwd, upCam, fovDeg, aspect, radius = 14.0, segU = 18, segV = 14) {
+      const f = fwd.clone().normalize();
+      const r = new THREE.Vector3().crossVectors(f, upCam).normalize();
+      const u = new THREE.Vector3().crossVectors(r, f).normalize();
+      const halfV = THREE.MathUtils.degToRad(Math.min(82, Math.max(36, fovDeg || 56))) * 0.5;
+      const tanV = Math.tan(halfV);
+      const tanH = tanV * (aspect || 4 / 3);
+
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      for (let iy = 0; iy <= segV; iy++) {
+        const tv = iy / segV;            // 0 bottom -> 1 top
+        const ny = (tv * 2 - 1) * tanV;  // -tanV .. +tanV
+        for (let ix = 0; ix <= segU; ix++) {
+          const tu = ix / segU;          // 0 left -> 1 right
+          const nx = (tu * 2 - 1) * tanH;
+          const dir = f.clone().addScaledVector(r, nx).addScaledVector(u, ny).normalize();
+          positions.push(dir.x * radius, dir.y * radius, dir.z * radius);
+          uvs.push(tu, tv);
+        }
+      }
+      for (let iy = 0; iy < segV; iy++) {
+        for (let ix = 0; ix < segU; ix++) {
+          const a = iy * (segU + 1) + ix;
+          const b = a + 1;
+          const c = a + (segU + 1);
+          const d = c + 1;
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      return geo;
+    }
+
+    function buildPhoto360Dome() {
+      while (photo360Group.children.length) photo360Group.remove(photo360Group.children[0]);
+      photo360Materials.length = 0;
+      photo360Ready = false;
+      if (!photoNodes.length) return;
+
+      // Auto-align legacy un-transformed ARKit photo poses inside modelBox
+      photoPosOffset.set(0, 0, 0);
+      if (!modelBox.isEmpty()) {
+        const avg = new THREE.Vector3();
+        for (const n of photoNodes) avg.add(new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]));
+        avg.divideScalar(photoNodes.length);
+        if (!modelBox.containsPoint(avg)) {
+          photoPosOffset.set(modelCenter.x - avg.x, (floorY + 1.48) - avg.y, modelCenter.z - avg.z);
+        }
+      }
+
+      const texLoader = new THREE.TextureLoader();
+      texLoader.setCrossOrigin('anonymous');
+      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+      photoNodes.forEach((node, idx) => {
+        const fwd = new THREE.Vector3(node.forward[0], node.forward[1], node.forward[2]).normalize();
+        const up = new THREE.Vector3(node.up[0], node.up[1], node.up[2]).normalize();
+        const aspect = (node.width && node.height) ? (node.width / node.height) : (4 / 3);
+        const radius = 14.0 - idx * 0.04;
+        const geo = buildCurvedPhotoPatchGeometry(fwd, up, node.fov || 56.4, aspect, radius);
+
+        const tex = texLoader.load(node.url, () => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = maxAniso;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.needsUpdate = true;
+          photo360Ready = true;
+        });
+
+        const mat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          uniforms: {
+            uMap: { value: tex },
+            uAlpha: { value: 0.0 },
+            uTint: { value: new THREE.Color(0xffffff) },
+            uExposure: { value: renderer.toneMappingExposure }
+          },
+          vertexShader: `
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform sampler2D uMap;
+            uniform float uAlpha;
+            uniform vec3 uTint;
+            uniform float uExposure;
+            varying vec2 vUv;
+            void main() {
+              vec4 texel = texture2D(uMap, vUv);
+              float fx = smoothstep(0.0, 0.14, vUv.x) * smoothstep(0.0, 0.14, 1.0 - vUv.x);
+              float fy = smoothstep(0.0, 0.14, vUv.y) * smoothstep(0.0, 0.14, 1.0 - vUv.y);
+              float a = fx * fy * uAlpha;
+              if (a < 0.01) discard;
+              gl_FragColor = vec4(texel.rgb * uTint * uExposure, a);
+            }
+          `
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.renderOrder = 10 + idx;
+        mesh.frustumCulled = false;
+        photo360Group.add(mesh);
+        photo360Materials.push(mat);
+      });
+    }
+
     // Model State
     let modelRoot = null;
     let modelBox = new THREE.Box3();
@@ -931,6 +1081,7 @@
       });
       document.getElementById('btn-photos').style.display = 'inline-flex';
       document.getElementById('btn-autoplay').style.display = 'inline-flex';
+      buildPhoto360Dome();
     }
 
     function highlightStation(idx) {
@@ -946,20 +1097,45 @@
       });
     }
 
+    function animateFirstPersonTo(destPos, destYaw, destPitch, durationMs = 620, fov = 68) {
+      let dy = destYaw - fpYaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      camAnim = {
+        isFirstPerson: true,
+        startTime: performance.now(),
+        duration: durationMs,
+        fromPos: fpPos.clone(),
+        toPos: destPos.clone(),
+        fromYaw: fpYaw,
+        toYaw: fpYaw + dy,
+        fromPitch: fpPitch,
+        toPitch: destPitch,
+        fromFov: camera.fov,
+        toFov: fov
+      };
+    }
+
     function jumpToStation(idx, smooth = true) {
       if (idx < 0 || idx >= photoNodes.length) return;
       const n = photoNodes[idx];
-      const pos = new THREE.Vector3(n.pos[0], Math.max(floorY + 1.45, n.pos[1]), n.pos[2]);
-      const fwd = new THREE.Vector3(n.forward[0], n.forward[1] * 0.25, n.forward[2]).normalize();
-      const look = pos.clone().addScaledVector(fwd, 0.16);
+      const rawPos = new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]).add(photoPosOffset);
+      const pos = clampInsideBounds(new THREE.Vector3(rawPos.x, floorY + 1.50, rawPos.z));
+      const fwd = new THREE.Vector3(n.forward[0], n.forward[1] * 0.35, n.forward[2]).normalize();
+      const targetYaw = Math.atan2(fwd.x, -fwd.z);
+      const targetPitch = Math.max(-0.9, Math.min(0.9, Math.asin(Math.max(-1, Math.min(1, fwd.y)))));
+      const targetFov = Math.min(72, Math.max(58, (n.fov || 64) + 6));
       highlightStation(idx);
-      if (smooth) animateCameraTo(pos, look, 720, Math.min(74, Math.max(58, n.fov || 66)));
-      else {
-        camera.fov = Math.min(74, Math.max(58, n.fov || 66));
+      if (smooth) {
+        animateFirstPersonTo(pos, targetYaw, targetPitch, 680, targetFov);
+      } else {
+        fpPos.copy(pos);
+        fpYaw = targetYaw;
+        fpPitch = targetPitch;
+        fpYawVel = 0; fpPitchVel = 0;
+        camera.fov = targetFov;
         camera.updateProjectionMatrix();
-        camera.position.copy(pos);
-        controls.target.copy(look);
-        controls.update();
+        applyFirstPersonCamera();
       }
     }
 
@@ -969,31 +1145,32 @@
       updateCeilingClipPlane();
       setActiveDock('btn-inside');
       stationPucksGroup.visible = false;
-      controls.enablePan = false;
-      controls.enableZoom = false;
-      controls.minDistance = 0.01;
-      controls.maxDistance = 0.25;
-      controls.maxPolarAngle = Math.PI * 0.92;
-      controls.minPolarAngle = Math.PI * 0.08;
-      controls.rotateSpeed = -0.52;
+      // Disable OrbitControls in Inside mode -> true Matterport 360° First-Person head camera!
+      controls.enabled = false;
+      fpYawVel = 0;
+      fpPitchVel = 0;
       if (photoNodes.length > 0) {
         jumpToStation(Math.max(0, Math.min(photoNodes.length - 1, stationIdx)), smooth);
       } else {
-        const eyeY = floorY + 1.55;
-        const pos = new THREE.Vector3(modelCenter.x, eyeY, modelCenter.z + 0.01);
-        const look = new THREE.Vector3(modelCenter.x, eyeY, modelCenter.z - 0.14);
-        if (smooth) animateCameraTo(pos, look, 700, 68);
-        else { camera.fov = 68; camera.updateProjectionMatrix(); camera.position.copy(pos); controls.target.copy(look); controls.update(); }
+        const pos = clampInsideBounds(new THREE.Vector3(modelCenter.x, floorY + 1.52, modelCenter.z));
+        if (smooth) animateFirstPersonTo(pos, fpYaw, 0, 620, 68);
+        else {
+          fpPos.copy(pos); fpYaw = 0; fpPitch = 0;
+          camera.fov = 68; camera.updateProjectionMatrix();
+          applyFirstPersonCamera();
+        }
       }
-
     }
 
     function enterDollhouse(smooth = true) {
       stopAutoTour();
       viewMode = 'dollhouse';
+      photo360Group.visible = false;
+      photo360DomeAlpha = 0;
       walkCursor.visible = false;
       stationPucksGroup.visible = false;
       setActiveDock('btn-dollhouse');
+      controls.enabled = true;
       controls.enablePan = true;
       controls.enableZoom = true;
       controls.minDistance = 0.5;
@@ -1013,11 +1190,14 @@
     function enterTopDown(smooth = true) {
       stopAutoTour();
       viewMode = 'topdown';
+      photo360Group.visible = false;
+      photo360DomeAlpha = 0;
       ceilingCutActive = true;
       updateCeilingClipPlane();
       walkCursor.visible = false;
       stationPucksGroup.visible = false;
       setActiveDock('btn-topdown');
+      controls.enabled = true;
       controls.enablePan = true;
       controls.enableZoom = true;
       controls.minDistance = 1.0;
@@ -1041,31 +1221,20 @@
     }
 
     function glideToFloorPoint(hitPoint) {
-      const lookDir = new THREE.Vector3();
-      camera.getWorldDirection(lookDir);
-      lookDir.y = 0;
-      if (lookDir.lengthSq() < 1e-4) lookDir.set(0, 0, -1);
-      lookDir.normalize();
-      const eyeY = floorY + 1.52;
-      const destPos = clampInsideBounds(new THREE.Vector3(hitPoint.x, eyeY, hitPoint.z));
-      const destLook = destPos.clone().addScaledVector(lookDir, 0.14);
-      animateCameraTo(destPos, destLook, 560, 68);
+      const destPos = clampInsideBounds(new THREE.Vector3(hitPoint.x, floorY + 1.52, hitPoint.z));
+      animateFirstPersonTo(destPos, fpYaw, fpPitch, 560, 68);
     }
 
-    // Mouse-wheel smooth step-walking in Inside mode (Matterport feel)
+    // Mouse-wheel smooth step-walking in Inside mode (Matterport 3D glide feel)
     renderer.domElement.addEventListener('wheel', (e) => {
       if (viewMode !== 'inside' || measureMode || !modelRoot) return;
       e.preventDefault();
       stopAutoTour();
-      const fwd = new THREE.Vector3();
-      camera.getWorldDirection(fwd);
-      fwd.y = 0;
-      if (fwd.lengthSq() < 1e-4) return;
-      fwd.normalize();
+      const fwd = new THREE.Vector3(Math.sin(fpYaw), 0, -Math.cos(fpYaw)).normalize();
       const step = (e.deltaY < 0 ? 0.65 : -0.55);
-      const dest = clampInsideBounds(camera.position.clone().addScaledVector(fwd, step));
+      const dest = clampInsideBounds(fpPos.clone().addScaledVector(fwd, step));
       dest.y = floorY + 1.52;
-      animateCameraTo(dest, dest.clone().addScaledVector(fwd, 0.14), 300, camera.fov);
+      animateFirstPersonTo(dest, fpYaw, fpPitch, 320, camera.fov);
     }, { passive: false });
 
     // Auto-Tour Highlight Reel
@@ -1114,8 +1283,9 @@
       if (move.lengthSq() > 0) {
         stopAutoTour();
         move.normalize().multiplyScalar(speed);
-        camera.position.add(move);
-        controls.target.add(move);
+        fpPos.copy(clampInsideBounds(fpPos.clone().add(move)));
+        fpPos.y = floorY + 1.52;
+        applyFirstPersonCamera();
       }
     }
 
@@ -1395,7 +1565,7 @@
         holdOriginPt = null;
         holdOriginNormal = null;
         holdStartedDragged = false;
-        controls.enabled = true;
+        controls.enabled = (viewMode !== 'inside');
       }
     }
 
@@ -1448,6 +1618,9 @@
     renderer.domElement.addEventListener('pointerdown', (e) => {
       isPointerDown = true;
       downX = e.clientX; downY = e.clientY; downTime = performance.now();
+      fpLastX = e.clientX; fpLastY = e.clientY;
+      fpDraggingLook = (viewMode === 'inside');
+      if (fpDraggingLook) { fpYawVel = 0; fpPitchVel = 0; camAnim = null; }
       walkCursor.visible = false;
       closePopovers();
 
@@ -1493,7 +1666,7 @@
             document.getElementById('measure-text').textContent = lang === 'fr' ? 'Déplacement du point A…' : 'Repositioning Point A…';
           } else {
             const surf = raycastVisibleSurface(startX, startY);
-            if (!surf) { controls.enabled = true; return; }
+            if (!surf) { controls.enabled = (viewMode !== 'inside'); return; }
             holdDragMode = 'dragNew';
             if (!pendingStart) {
               const res = snapMeasurePoint(surf.point, surf.normal, null);
@@ -1513,6 +1686,7 @@
 
     renderer.domElement.addEventListener('pointercancel', () => {
       isPointerDown = false;
+      fpDraggingLook = false;
       cancelHoldMeasure();
     });
 
@@ -1585,9 +1759,20 @@
         }
       }
 
-      // 3. Never raycast 300k triangles while dragging the camera (keeps 60fps butter smooth!)
+      // 3. True First-Person 360° Look-Around Drag in Inside/Walkthrough mode (Matterport style!)
       if (isPointerDown) {
         walkCursor.visible = false;
+        if (viewMode === 'inside' && fpDraggingLook && !holdDragMode) {
+          const dx = e.clientX - fpLastX;
+          const dy = e.clientY - fpLastY;
+          fpLastX = e.clientX; fpLastY = e.clientY;
+          const sens = (e.pointerType === 'touch') ? 0.0048 : 0.0036;
+          fpYaw -= dx * sens;
+          fpPitch = Math.max(-1.22, Math.min(1.22, fpPitch - dy * sens));
+          fpYawVel = -dx * sens * 0.42;
+          fpPitchVel = -dy * sens * 0.42;
+          applyFirstPersonCamera();
+        }
         return;
       }
       if (e.pointerType === 'touch') return;
@@ -1613,11 +1798,12 @@
 
     renderer.domElement.addEventListener('pointerup', (e) => {
       isPointerDown = false;
+      fpDraggingLook = false;
       if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
 
       if (draggingStagedObj) {
         draggingStagedObj = false;
-        controls.enabled = true;
+        controls.enabled = (viewMode !== 'inside');
         return;
       }
 
@@ -1739,6 +1925,7 @@
         if (badge) badge.textContent = '5000K';
       }
       for (const pm of photoMaterials) pm.color.setHex(tintHex);
+      for (const dm of photo360Materials) dm.uniforms.uTint.value.setHex(tintHex);
     }
 
     // =========================================================================
@@ -2298,6 +2485,7 @@
     document.getElementById('lighting-slider').oninput = (e) => {
       const v = Number(e.target.value);
       renderer.toneMappingExposure = v / 100;
+      for (const dm of photo360Materials) dm.uniforms.uExposure.value = v / 100;
       document.getElementById('val-bright').textContent = `${v}%`;
     };
 
@@ -2364,14 +2552,44 @@
       if (camAnim) {
         const t = Math.min(1, (now - camAnim.startTime) / camAnim.duration);
         const ease = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-        camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, ease);
-        controls.target.lerpVectors(camAnim.fromTarget, camAnim.toTarget, ease);
-        camera.fov = THREE.MathUtils.lerp(camAnim.fromFov, camAnim.toFov, ease);
-        camera.updateProjectionMatrix();
+        if (camAnim.isFirstPerson) {
+          fpPos.lerpVectors(camAnim.fromPos, camAnim.toPos, ease);
+          fpYaw = THREE.MathUtils.lerp(camAnim.fromYaw, camAnim.toYaw, ease);
+          fpPitch = THREE.MathUtils.lerp(camAnim.fromPitch, camAnim.toPitch, ease);
+          camera.fov = THREE.MathUtils.lerp(camAnim.fromFov, camAnim.toFov, ease);
+          camera.updateProjectionMatrix();
+          applyFirstPersonCamera();
+        } else {
+          camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, ease);
+          controls.target.lerpVectors(camAnim.fromTarget, camAnim.toTarget, ease);
+          camera.fov = THREE.MathUtils.lerp(camAnim.fromFov, camAnim.toFov, ease);
+          camera.updateProjectionMatrix();
+        }
         if (t >= 1) camAnim = null;
       }
       stepKeyboardWalk(dt);
-      controls.update();
+      if (viewMode === 'inside') {
+        if (!fpDraggingLook && !camAnim && (Math.abs(fpYawVel) > 1e-5 || Math.abs(fpPitchVel) > 1e-5)) {
+          fpYaw += fpYawVel;
+          fpPitch = Math.max(-1.22, Math.min(1.22, fpPitch + fpPitchVel));
+          fpYawVel *= 0.88;
+          fpPitchVel *= 0.88;
+          applyFirstPersonCamera();
+        }
+        // Matterport 360° Photo Dome crossfade:
+        // Full crisp 360° real iPhone photography when standing inside; dips into 3D mesh during walk glides, Ruler, or Object Staging!
+        const wantsPhoto360 = photo360Ready && !measureMode && stagedObjects.length === 0;
+        const movingNow = Boolean(camAnim && camAnim.isFirstPerson) || keysDown.size > 0;
+        photo360TargetAlpha = wantsPhoto360 ? (movingNow ? 0.12 : 1.0) : 0.0;
+        photo360DomeAlpha += (photo360TargetAlpha - photo360DomeAlpha) * Math.min(1, dt * 8.5);
+        photo360Group.visible = photo360DomeAlpha > 0.015;
+        if (photo360Group.visible) {
+          photo360Group.position.copy(fpPos);
+          for (const dm of photo360Materials) dm.uniforms.uAlpha.value = photo360DomeAlpha;
+        }
+      } else {
+        controls.update();
+      }
       if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
       renderer.render(scene, camera);
     }
