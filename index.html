@@ -1018,20 +1018,257 @@
     walkPathGroup.visible = false;
     scene.add(walkPathGroup);
 
+    // =========================================================================
+    // 3-Camera GPU Depth-Checked Dynamic View-Dependent Projective Texturing
+    //  • Picks Top 3 closest/best-aligned real iPhone JPEGs in real time
+    //  • Renders & caches a 256x256 GPU linear-depth map of modelRoot from each
+    //    camera pose (<1ms, +0 MB upload!) so photos NEVER leak through walls
+    //  • Blends all 3 photos smoothly in GLSL by angle^2 * edgeFeather * proximity
+    // =========================================================================
     const livePhotoTexCache = new Map();
+    const livePhotoDepthCache = new Map();
     const livePhotoLoader = new THREE.TextureLoader();
     livePhotoLoader.setCrossOrigin('anonymous');
-    let activeLivePhotoIdx = -1;
+
+    // 1x1 dummy textures so WebGL sampler2D uniforms are always valid
+    const dummyTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    dummyTex.needsUpdate = true;
+
+    // Linear Z-depth shader (encodes Z distance in meters [0..25m] into R+G 16-bit precision)
+    const depthCam = new THREE.PerspectiveCamera(60, 4 / 3, 0.05, 30.0);
+    const depthPassMat = new THREE.ShaderMaterial({
+      side: THREE.FrontSide,
+      uniforms: {
+        uCamPos: { value: new THREE.Vector3() },
+        uCamFwd: { value: new THREE.Vector3(0, 0, -1) }
+      },
+      vertexShader: `
+        uniform vec3 uCamPos;
+        uniform vec3 uCamFwd;
+        varying float vLinZ;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vLinZ = dot(wp.xyz - uCamPos, uCamFwd);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying float vLinZ;
+        void main() {
+          float normZ = clamp(vLinZ / 25.0, 0.0, 1.0);
+          float hi = floor(normZ * 255.0) / 255.0;
+          float lo = fract(normZ * 255.0);
+          gl_FragColor = vec4(hi, lo, 0.0, 1.0);
+        }
+      `
+    });
+
+    function getOrBakePhotoDepthMap(idx, node, f, r, u, aspect, fovDeg) {
+      if (livePhotoDepthCache.has(idx)) return livePhotoDepthCache.get(idx);
+      if (!modelRoot) return dummyTex;
+      const rt = new THREE.WebGLRenderTarget(256, 256, {
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+        depthBuffer: true,
+        stencilBuffer: false
+      });
+      const prevTarget = renderer.getRenderTarget();
+      const prevOverride = scene.overrideMaterial;
+      const prevBg = scene.background;
+      const prevRootVis = modelRoot.visible;
+      const prevArchVis = archFP3DGroup.visible;
+      const prevPanoVis = panoSphere.visible;
+      const prevStagedVis = stagedObjectsGroup.visible;
+      const prevMeasureVis = measureGroup.visible;
+
+      depthCam.fov = Math.min(82, Math.max(36, fovDeg || 56));
+      depthCam.aspect = aspect || (4 / 3);
+      depthCam.updateProjectionMatrix();
+      depthCam.position.set(node.pos[0], node.pos[1], node.pos[2]);
+      depthCam.up.copy(u);
+      depthCam.lookAt(node.pos[0] + f.x, node.pos[1] + f.y, node.pos[2] + f.z);
+      depthCam.updateMatrixWorld(true);
+
+      depthPassMat.uniforms.uCamPos.value.copy(depthCam.position);
+      depthPassMat.uniforms.uCamFwd.value.copy(f);
+
+      modelRoot.visible = true;
+      archFP3DGroup.visible = false;
+      panoSphere.visible = false;
+      stagedObjectsGroup.visible = false;
+      measureGroup.visible = false;
+      scene.overrideMaterial = depthPassMat;
+      scene.background = new THREE.Color(0xffffff); // 25m clear depth
+
+      renderer.setRenderTarget(rt);
+      renderer.clear(true, true, false);
+      renderer.render(scene, depthCam);
+
+      renderer.setRenderTarget(prevTarget);
+      scene.overrideMaterial = prevOverride;
+      scene.background = prevBg;
+      modelRoot.visible = prevRootVis;
+      archFP3DGroup.visible = prevArchVis;
+      panoSphere.visible = prevPanoVis;
+      stagedObjectsGroup.visible = prevStagedVis;
+      measureGroup.visible = prevMeasureVis;
+
+      livePhotoDepthCache.set(idx, rt.texture);
+      return rt.texture;
+    }
+
+    const activeSlotIndices = [-1, -1, -1];
     const livePhotoUniforms = {
-      uLivePhoto: { value: null },
       uLiveMix: { value: 0.0 },
-      uPhotoPos: { value: new THREE.Vector3() },
-      uPhotoFwd: { value: new THREE.Vector3(0, 0, -1) },
-      uPhotoRight: { value: new THREE.Vector3(1, 0, 0) },
-      uPhotoUp: { value: new THREE.Vector3(0, 1, 0) },
-      uPhotoTanH: { value: 0.7 },
-      uPhotoTanV: { value: 0.52 }
+      uLivePhoto0: { value: dummyTex }, uLiveDepth0: { value: dummyTex }, uSlotOn0: { value: 0.0 },
+      uPhotoPos0: { value: new THREE.Vector3() }, uPhotoFwd0: { value: new THREE.Vector3(0,0,-1) },
+      uPhotoRight0: { value: new THREE.Vector3(1,0,0) }, uPhotoUp0: { value: new THREE.Vector3(0,1,0) },
+      uPhotoTanH0: { value: 0.7 }, uPhotoTanV0: { value: 0.52 },
+      uLivePhoto1: { value: dummyTex }, uLiveDepth1: { value: dummyTex }, uSlotOn1: { value: 0.0 },
+      uPhotoPos1: { value: new THREE.Vector3() }, uPhotoFwd1: { value: new THREE.Vector3(0,0,-1) },
+      uPhotoRight1: { value: new THREE.Vector3(1,0,0) }, uPhotoUp1: { value: new THREE.Vector3(0,1,0) },
+      uPhotoTanH1: { value: 0.7 }, uPhotoTanV1: { value: 0.52 },
+      uLivePhoto2: { value: dummyTex }, uLiveDepth2: { value: dummyTex }, uSlotOn2: { value: 0.0 },
+      uPhotoPos2: { value: new THREE.Vector3() }, uPhotoFwd2: { value: new THREE.Vector3(0,0,-1) },
+      uPhotoRight2: { value: new THREE.Vector3(1,0,0) }, uPhotoUp2: { value: new THREE.Vector3(0,1,0) },
+      uPhotoTanH2: { value: 0.7 }, uPhotoTanV2: { value: 0.52 }
     };
+
+    function applyFirstPersonCamera() {
+      const cosP = Math.cos(fpPitch);
+      const lookDir = new THREE.Vector3(
+        Math.sin(fpYaw) * cosP,
+        Math.sin(fpPitch),
+        -Math.cos(fpYaw) * cosP
+      );
+      camera.position.copy(fpPos);
+      camera.lookAt(fpPos.clone().add(lookDir));
+    }
+
+    function rebuildWalkPathRibbon() {
+      while (walkPathGroup.children.length) walkPathGroup.remove(walkPathGroup.children[0]);
+      if (photoNodes.length < 2) return;
+      const pts = photoNodes.map((n) => {
+        const p = new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]).add(photoPosOffset);
+        return clampInsideBounds(new THREE.Vector3(p.x, floorY + 0.06, p.z));
+      });
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tube = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, Math.max(24, pts.length * 10), 0.018, 8, false),
+        new THREE.MeshBasicMaterial({ color: 0x1e6bf1, transparent: true, opacity: 0.9, depthTest: false })
+      );
+      tube.renderOrder = 960;
+      walkPathGroup.add(tube);
+      const dotGeo = new THREE.CircleGeometry(0.055, 20).rotateX(-Math.PI / 2);
+      const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false });
+      pts.forEach((pt) => {
+        const d = new THREE.Mesh(dotGeo, dotMat);
+        d.position.set(pt.x, floorY + 0.065, pt.z);
+        d.renderOrder = 961;
+        walkPathGroup.add(d);
+      });
+      walkPathGroup.visible = walkPathLayerEnabled;
+    }
+
+    function buildPhoto360Dome() {
+      photoPosOffset.set(0, 0, 0);
+      photo360Ready = false;
+      activeSlotIndices[0] = activeSlotIndices[1] = activeSlotIndices[2] = -1;
+      if (!photoNodes.length) return;
+      if (!photosManifestAligned && !modelBox.isEmpty()) {
+        const avg = new THREE.Vector3();
+        for (const n of photoNodes) avg.add(new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]));
+        avg.divideScalar(photoNodes.length);
+        if (!modelBox.containsPoint(avg)) {
+          photoPosOffset.set(modelCenter.x - avg.x, (floorY + 1.48) - avg.y, modelCenter.z - avg.z);
+        }
+      }
+      if (photosManifestAligned) photo360Ready = true;
+      rebuildWalkPathRibbon();
+    }
+
+    function bindPhotoSlot(slot, nodeIdx) {
+      if (nodeIdx < 0 || nodeIdx >= photoNodes.length) {
+        livePhotoUniforms['uSlotOn' + slot].value = 0.0;
+        activeSlotIndices[slot] = -1;
+        return false;
+      }
+      const node = photoNodes[nodeIdx];
+      let tex = livePhotoTexCache.get(nodeIdx);
+      if (!tex) {
+        tex = livePhotoLoader.load(node.url, () => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.needsUpdate = true;
+          tex.userData.loaded = true;
+        });
+        livePhotoTexCache.set(nodeIdx, tex);
+      }
+      if (!(tex.userData && tex.userData.loaded)) {
+        livePhotoUniforms['uSlotOn' + slot].value = 0.0;
+        return false;
+      }
+      if (activeSlotIndices[slot] !== nodeIdx) {
+        activeSlotIndices[slot] = nodeIdx;
+        const f = new THREE.Vector3(node.forward[0], node.forward[1], node.forward[2]).normalize();
+        const upIn = new THREE.Vector3(node.up[0], node.up[1], node.up[2]).normalize();
+        const r = new THREE.Vector3().crossVectors(f, upIn).normalize();
+        const u = new THREE.Vector3().crossVectors(r, f).normalize();
+        const aspect = (node.width && node.height) ? (node.width / node.height) : (4 / 3);
+        const fovDeg = Math.min(82, Math.max(36, node.fov || 56));
+        const halfV = THREE.MathUtils.degToRad(fovDeg) * 0.5;
+        const dTex = getOrBakePhotoDepthMap(nodeIdx, node, f, r, u, aspect, fovDeg);
+        livePhotoUniforms['uLivePhoto' + slot].value = tex;
+        livePhotoUniforms['uLiveDepth' + slot].value = dTex;
+        livePhotoUniforms['uPhotoPos' + slot].value.set(node.pos[0], node.pos[1], node.pos[2]);
+        livePhotoUniforms['uPhotoFwd' + slot].value.copy(f);
+        livePhotoUniforms['uPhotoRight' + slot].value.copy(r);
+        livePhotoUniforms['uPhotoUp' + slot].value.copy(u);
+        livePhotoUniforms['uPhotoTanV' + slot].value = Math.tan(halfV);
+        livePhotoUniforms['uPhotoTanH' + slot].value = Math.tan(halfV) * aspect;
+      }
+      livePhotoUniforms['uSlotOn' + slot].value = 1.0;
+      return true;
+    }
+
+    function updateGeometryLockedLivePhoto(dt) {
+      // Active in Inside Walkthrough AND when zoomed in close in Dollhouse!
+      const closeOrbit = (viewMode === 'dollhouse' && camera.position.distanceTo(controls.target) < modelRadius * 1.15);
+      const wantLive = photosManifestAligned && photo360LayerEnabled && (viewMode === 'inside' || closeOrbit)
+        && !measureMode && presentationLayer === 'photoreal' && photoNodes.length > 0;
+      if (!wantLive) {
+        livePhotoUniforms.uLiveMix.value += (0.0 - livePhotoUniforms.uLiveMix.value) * Math.min(1, dt * 10);
+        return;
+      }
+      const camFwd = new THREE.Vector3();
+      camera.getWorldDirection(camFwd);
+      const refPos = (viewMode === 'inside') ? fpPos : camera.position;
+
+      // Score all aligned keyframes and pick Top 3 best matching viewpoints
+      const scored = [];
+      for (let i = 0; i < photoNodes.length; i++) {
+        const n = photoNodes[i];
+        const nFwd = new THREE.Vector3(n.forward[0], n.forward[1], n.forward[2]).normalize();
+        const dot = camFwd.dot(nFwd);
+        if (dot < 0.25) continue;
+        const nPos = new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]);
+        const dist = refPos.distanceTo(nPos);
+        const score = dot * 3.2 - dist * 0.40;
+        scored.push({ idx: i, score });
+      }
+      scored.sort((a, b) => b.score - a.score);
+
+      let anyLoaded = false;
+      for (let slot = 0; slot < 3; slot++) {
+        const cand = slot < scored.length ? scored[slot].idx : -1;
+        if (bindPhotoSlot(slot, cand)) anyLoaded = true;
+      }
+
+      const targetMix = anyLoaded ? ((camAnim && camAnim.isFirstPerson) ? 0.55 : 0.96) : 0.0;
+      livePhotoUniforms.uLiveMix.value += (targetMix - livePhotoUniforms.uLiveMix.value) * Math.min(1, dt * 8);
+    }
 
     // =========================================================================
     // Matterport Virtual 360° Equirectangular Sweep Skybox Engine
@@ -1128,117 +1365,6 @@
       // hide modelRoot so ZERO Orbit mesh can ever bleed through!
       if (modelRoot && presentationLayer === 'photoreal') {
         modelRoot.visible = !(panoSphere.visible && panoAlpha >= 0.97 && viewMode === 'inside' && !measureMode);
-      }
-    }
-
-    function applyFirstPersonCamera() {
-      const cosP = Math.cos(fpPitch);
-      const lookDir = new THREE.Vector3(
-        Math.sin(fpYaw) * cosP,
-        Math.sin(fpPitch),
-        -Math.cos(fpYaw) * cosP
-      );
-      camera.position.copy(fpPos);
-      camera.lookAt(fpPos.clone().add(lookDir));
-    }
-
-    function rebuildWalkPathRibbon() {
-      while (walkPathGroup.children.length) walkPathGroup.remove(walkPathGroup.children[0]);
-      if (photoNodes.length < 2) return;
-      const pts = photoNodes.map((n) => {
-        const p = new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]).add(photoPosOffset);
-        return clampInsideBounds(new THREE.Vector3(p.x, floorY + 0.06, p.z));
-      });
-      const curve = new THREE.CatmullRomCurve3(pts);
-      const tube = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, Math.max(24, pts.length * 10), 0.018, 8, false),
-        new THREE.MeshBasicMaterial({ color: 0x1e6bf1, transparent: true, opacity: 0.9, depthTest: false })
-      );
-      tube.renderOrder = 960;
-      walkPathGroup.add(tube);
-      const dotGeo = new THREE.CircleGeometry(0.055, 20).rotateX(-Math.PI / 2);
-      const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false });
-      pts.forEach((pt) => {
-        const d = new THREE.Mesh(dotGeo, dotMat);
-        d.position.set(pt.x, floorY + 0.065, pt.z);
-        d.renderOrder = 961;
-        walkPathGroup.add(d);
-      });
-      walkPathGroup.visible = walkPathLayerEnabled;
-    }
-
-    function buildPhoto360Dome() {
-      photoPosOffset.set(0, 0, 0);
-      photo360Ready = false;
-      activeLivePhotoIdx = -1;
-      if (!photoNodes.length) return;
-      if (!photosManifestAligned && !modelBox.isEmpty()) {
-        const avg = new THREE.Vector3();
-        for (const n of photoNodes) avg.add(new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]));
-        avg.divideScalar(photoNodes.length);
-        if (!modelBox.containsPoint(avg)) {
-          photoPosOffset.set(modelCenter.x - avg.x, (floorY + 1.48) - avg.y, modelCenter.z - avg.z);
-        }
-      }
-      if (photosManifestAligned) photo360Ready = true;
-      rebuildWalkPathRibbon();
-    }
-
-    function updateGeometryLockedLivePhoto(dt) {
-      const wantLive = photosManifestAligned && photo360LayerEnabled && viewMode === 'inside' && !measureMode && presentationLayer === 'photoreal' && photoNodes.length > 0;
-      if (!wantLive) {
-        livePhotoUniforms.uLiveMix.value += (0.0 - livePhotoUniforms.uLiveMix.value) * Math.min(1, dt * 10);
-        return;
-      }
-      const camFwd = new THREE.Vector3();
-      camera.getWorldDirection(camFwd);
-      let bestIdx = -1, bestScore = -1e9;
-      for (let i = 0; i < photoNodes.length; i++) {
-        const n = photoNodes[i];
-        const nFwd = new THREE.Vector3(n.forward[0], n.forward[1], n.forward[2]).normalize();
-        const dot = camFwd.dot(nFwd);
-        if (dot < 0.55) continue;
-        const nPos = new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]);
-        const dist = fpPos.distanceTo(nPos);
-        const score = dot * 3.0 - dist * 0.45;
-        if (score > bestScore) { bestScore = score; bestIdx = i; }
-      }
-      if (bestIdx < 0) {
-        livePhotoUniforms.uLiveMix.value += (0.0 - livePhotoUniforms.uLiveMix.value) * Math.min(1, dt * 8);
-        return;
-      }
-      const node = photoNodes[bestIdx];
-      let tex = livePhotoTexCache.get(bestIdx);
-      if (!tex) {
-        tex = livePhotoLoader.load(node.url, () => {
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-          tex.minFilter = THREE.LinearMipmapLinearFilter;
-          tex.magFilter = THREE.LinearFilter;
-          tex.needsUpdate = true;
-          tex.userData.loaded = true;
-        });
-        livePhotoTexCache.set(bestIdx, tex);
-      }
-      if (tex.userData && tex.userData.loaded) {
-        if (activeLivePhotoIdx !== bestIdx) {
-          activeLivePhotoIdx = bestIdx;
-          const f = new THREE.Vector3(node.forward[0], node.forward[1], node.forward[2]).normalize();
-          const upIn = new THREE.Vector3(node.up[0], node.up[1], node.up[2]).normalize();
-          const r = new THREE.Vector3().crossVectors(f, upIn).normalize();
-          const u = new THREE.Vector3().crossVectors(r, f).normalize();
-          const aspect = (node.width && node.height) ? (node.width / node.height) : (4 / 3);
-          const halfV = THREE.MathUtils.degToRad(Math.min(82, Math.max(36, node.fov || 56))) * 0.5;
-          livePhotoUniforms.uLivePhoto.value = tex;
-          livePhotoUniforms.uPhotoPos.value.set(node.pos[0], node.pos[1], node.pos[2]);
-          livePhotoUniforms.uPhotoFwd.value.copy(f);
-          livePhotoUniforms.uPhotoRight.value.copy(r);
-          livePhotoUniforms.uPhotoUp.value.copy(u);
-          livePhotoUniforms.uPhotoTanV.value = Math.tan(halfV);
-          livePhotoUniforms.uPhotoTanH.value = Math.tan(halfV) * aspect;
-        }
-        const targetMix = (camAnim && camAnim.isFirstPerson) ? 0.15 : 0.96;
-        livePhotoUniforms.uLiveMix.value += (targetMix - livePhotoUniforms.uLiveMix.value) * Math.min(1, dt * 7);
       }
     }
 
@@ -1610,7 +1736,7 @@
         g.renderOrder = 950;
         stationPucksGroup.add(g);
       });
-      stationPucksGroup.visible = (viewMode === 'inside' && !measureMode);
+      stationPucksGroup.visible = false;
       if (!photoNodes.length) {
         buildPhoto360Dome();
         return;
@@ -1699,7 +1825,7 @@
       applyPresentationAndFurnishing();
       updateCeilingClipPlane();
       setActiveDock('btn-inside');
-      stationPucksGroup.visible = !measureMode;
+      stationPucksGroup.visible = false;
       // Disable OrbitControls in Inside mode -> true Matterport 360° First-Person head camera!
       controls.enabled = false;
       fpYawVel = 0;
@@ -3022,39 +3148,55 @@
                     vPhantoWNorm = normalize(mat3(modelMatrix) * normal);`);
                 shader.fragmentShader = shader.fragmentShader
                   .replace('#include <common>', `#include <common>
-                    uniform sampler2D uLivePhoto;
                     uniform float uLiveMix;
-                    uniform vec3 uPhotoPos;
-                    uniform vec3 uPhotoFwd;
-                    uniform vec3 uPhotoRight;
-                    uniform vec3 uPhotoUp;
-                    uniform float uPhotoTanH;
-                    uniform float uPhotoTanV;
+                    uniform sampler2D uLivePhoto0, uLiveDepth0; uniform float uSlotOn0, uPhotoTanH0, uPhotoTanV0;
+                    uniform vec3 uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0;
+                    uniform sampler2D uLivePhoto1, uLiveDepth1; uniform float uSlotOn1, uPhotoTanH1, uPhotoTanV1;
+                    uniform vec3 uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1;
+                    uniform sampler2D uLivePhoto2, uLiveDepth2; uniform float uSlotOn2, uPhotoTanH2, uPhotoTanV2;
+                    uniform vec3 uPhotoPos2, uPhotoFwd2, uPhotoRight2, uPhotoUp2;
                     varying vec3 vPhantoWPos;
-                    varying vec3 vPhantoWNorm;`)
+                    varying vec3 vPhantoWNorm;
+                    vec4 evalProjectiveCam(
+                      sampler2D pTex, sampler2D dTex, float on,
+                      vec3 cPos, vec3 cFwd, vec3 cRight, vec3 cUp, float tanH, float tanV,
+                      vec3 wPos, vec3 wNorm
+                    ) {
+                      if (on < 0.5) return vec4(0.0);
+                      vec3 d = wPos - cPos;
+                      float z = dot(d, cFwd);
+                      if (z <= 0.14 || z > 18.0) return vec4(0.0);
+                      vec3 toCam = normalize(-d);
+                      float facing = dot(wNorm, toCam);
+                      if (facing <= 0.22) return vec4(0.0);
+                      float px = dot(d, cRight) / (z * tanH);
+                      float py = dot(d, cUp) / (z * tanV);
+                      vec2 puv = vec2(px * 0.5 + 0.5, py * 0.5 + 0.5);
+                      if (puv.x <= 0.0 || puv.x >= 1.0 || puv.y <= 0.0 || puv.y >= 1.0) return vec4(0.0);
+                      // GPU Depth-Occlusion Check (prevents projecting through walls!)
+                      vec2 dz = texture2D(dTex, puv).rg;
+                      float occluderZ = (dz.r + dz.g / 255.0) * 25.0;
+                      if (z > occluderZ + 0.09) return vec4(0.0);
+                      float fx = smoothstep(0.0, 0.11, puv.x) * smoothstep(0.0, 0.11, 1.0 - puv.x);
+                      float fy = smoothstep(0.0, 0.11, puv.y) * smoothstep(0.0, 0.11, 1.0 - puv.y);
+                      float angleW = pow(smoothstep(0.22, 0.72, facing), 1.6);
+                      float distW = 1.0 / (0.65 + 0.25 * z * z);
+                      float w = fx * fy * angleW * distW;
+                      return vec4(texture2D(pTex, puv).rgb * w, w);
+                    }`)
                   .replace('#include <map_fragment>', `#include <map_fragment>
                     if (uLiveMix > 0.01) {
-                      vec3 d = vPhantoWPos - uPhotoPos;
-                      float z = dot(d, uPhotoFwd);
-                      if (z > 0.15) {
-                        vec3 toCam = normalize(-d);
-                        float facing = dot(normalize(vPhantoWNorm), toCam);
-                        if (facing > 0.22) {
-                          float px = dot(d, uPhotoRight) / (z * uPhotoTanH);
-                          float py = dot(d, uPhotoUp) / (z * uPhotoTanV);
-                          vec2 puv = vec2(px * 0.5 + 0.5, py * 0.5 + 0.5);
-                          if (puv.x > 0.0 && puv.x < 1.0 && puv.y > 0.0 && puv.y < 1.0) {
-                            float fx = smoothstep(0.0, 0.12, puv.x) * smoothstep(0.0, 0.12, 1.0 - puv.x);
-                            float fy = smoothstep(0.0, 0.12, puv.y) * smoothstep(0.0, 0.12, 1.0 - puv.y);
-                            float faceFade = smoothstep(0.22, 0.45, facing);
-                            float w = fx * fy * faceFade * uLiveMix;
-                            vec4 liveSample = texture2D(uLivePhoto, puv);
-                            diffuseColor.rgb = mix(diffuseColor.rgb, liveSample.rgb, w);
-                          }
-                        }
+                      vec3 wn = normalize(vPhantoWNorm);
+                      vec4 s0 = evalProjectiveCam(uLivePhoto0, uLiveDepth0, uSlotOn0, uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0, uPhotoTanH0, uPhotoTanV0, vPhantoWPos, wn);
+                      vec4 s1 = evalProjectiveCam(uLivePhoto1, uLiveDepth1, uSlotOn1, uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1, uPhotoTanH1, uPhotoTanV1, vPhantoWPos, wn);
+                      vec4 s2 = evalProjectiveCam(uLivePhoto2, uLiveDepth2, uSlotOn2, uPhotoPos2, uPhotoFwd2, uPhotoRight2, uPhotoUp2, uPhotoTanH2, uPhotoTanV2, vPhantoWPos, wn);
+                      float wSum = s0.a + s1.a + s2.a;
+                      if (wSum > 0.001) {
+                        vec3 projCol = (s0.rgb + s1.rgb + s2.rgb) / wSum;
+                        float blend = clamp(wSum * 2.2, 0.0, 1.0) * uLiveMix;
+                        diffuseColor.rgb = mix(diffuseColor.rgb, projCol, blend);
                       }
-                    }`);
-              };
+                    }`);              };
               photoMaterials.push(basic);
               return basic;
             };
@@ -3262,7 +3404,7 @@
       } else {
         clearPendingDot();
         measureReticle.visible = false;
-        stationPucksGroup.visible = (viewMode === 'inside');
+        stationPucksGroup.visible = false;
         bar.style.display = 'none';
       }
     };
@@ -3325,11 +3467,11 @@
         updateVirtualSweepPano(dt);
         if (!panoSphere.visible || panoAlpha < 0.95) updateGeometryLockedLivePhoto(dt);
       } else {
-        livePhotoUniforms.uLiveMix.value = 0.0;
         panoSphere.visible = false;
         panoAlpha = 0.0;
         if (modelRoot && presentationLayer === 'photoreal') modelRoot.visible = true;
         controls.update();
+        updateGeometryLockedLivePhoto(dt);
       }
       if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
       if (roomLabelEls.length) updateRealRoomLabels();
