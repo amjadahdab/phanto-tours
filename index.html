@@ -199,55 +199,104 @@
       min-width: 224px;
     }
     #mode-popover {
-      top: 106px; left: 22px; width: min(306px, calc(100vw - 32px));
-      padding: 15px 16px 14px; gap: 10px;
+      top: 102px; left: 16px; width: 275px; max-height: min(520px, calc(100vh - 190px));
+      padding: 0; gap: 0; border-radius: 16px; overflow: hidden;
+      background: rgba(250, 248, 244, 0.98);
+      border: 1px solid #e0ddd6;
+      box-shadow: 0 14px 36px rgba(23, 22, 20, 0.12);
       animation: popIn 0.22s var(--spring);
     }
-    .layers-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 4px; border-bottom: 1px solid rgba(23,22,20,0.07); }
+    .layers-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 13px 16px 10px;
+      border-bottom: 1px solid #e0ddd6;
+    }
     .layers-head-title {
       font-family: ui-monospace, "SF Mono", Menlo, monospace;
-      font-size: 13.5px; font-weight: 700; color: var(--ink); letter-spacing: -0.1px;
+      font-size: 15.5px; font-weight: 700; color: #171614; letter-spacing: -0.2px;
     }
     .layers-done-btn {
-      cursor: pointer; border: none; border-radius: 999px;
-      background: var(--ink); color: var(--cream);
-      font-family: ui-monospace, "SF Mono", Menlo, monospace;
-      font-size: 11px; font-weight: 700; padding: 5px 13px;
-      transition: transform 0.14s var(--spring), opacity 0.14s ease;
+      cursor: pointer; border: none; background: transparent; color: #171614;
+      width: 28px; height: 28px; border-radius: 8px;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: background 0.14s ease, transform 0.12s ease;
     }
-    .layers-done-btn:active { transform: scale(0.94); opacity: 0.85; }
-    .layer-list { display: flex; flex-direction: column; gap: 2px; }
-    .layer-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 8px 4px; border-radius: 12px;
+    .layers-done-btn:hover { background: rgba(23,22,20,0.07); }
+    .layers-done-btn:active { transform: scale(0.92); }
+    .layers-scroll {
+      overflow-y: auto; padding: 10px 14px 16px;
+      display: flex; flex-direction: column; gap: 13px;
+    }
+    /* Mode Switcher Pill: [ 3D Floorplan | LiDAR ] matching modeSwitcherPill 1:1 */
+    .mode-switcher-pill {
+      display: flex; padding: 2.5px; border-radius: 16px;
+      background: #f0ede6;
+    }
+    .mode-tab-btn {
+      flex: 1; cursor: pointer; border: none; background: transparent;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11.5px; font-weight: 500; color: #171614;
+      padding: 6px 8px; border-radius: 14px;
+      transition: all 0.18s var(--spring);
+    }
+    .mode-tab-btn.active {
+      font-weight: 700; background: #faf8f4;
+      box-shadow: 0 1px 4px rgba(23,22,20,0.10);
+    }
+    .layer-sec-label {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 9.5px; font-weight: 700; letter-spacing: 0.4px;
+      color: rgba(23,22,20,0.52); text-transform: uppercase;
+      padding: 0 4px;
+    }
+    .layer-divider { height: 1px; background: rgba(224, 221, 214, 0.7); }
+    .layer-list { display: flex; flex-direction: column; gap: 3px; }
+    .eye-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 6px; border-radius: 10px;
       transition: background 0.14s ease;
     }
-    .layer-row:hover { background: rgba(23, 22, 20, 0.035); }
-    .layer-row.disabled { opacity: 0.56; pointer-events: none; }
-    .layer-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
-    .layer-left svg { width: 16px; height: 16px; stroke: var(--ink); fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
-    .layer-name {
+    .eye-row:hover { background: rgba(23,22,20,0.045); }
+    .eye-row.selected { background: rgba(30, 107, 241, 0.10); }
+    .eye-row-title {
+      flex: 1; min-width: 0; cursor: pointer; border: none; background: transparent; text-align: left;
       font-family: ui-monospace, "SF Mono", Menlo, monospace;
-      font-size: 12px; font-weight: 600; color: var(--ink);
+      font-size: 12.5px; font-weight: 500; color: #171614;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    /* Native iOS-style Sliding Toggle Switch */
-    .ios-switch { position: relative; display: inline-block; width: 40px; height: 24px; flex: 0 0 auto; cursor: pointer; }
-    .ios-switch input { opacity: 0; width: 0; height: 0; }
-    .ios-track {
-      position: absolute; inset: 0; border-radius: 999px;
-      background: rgba(23, 22, 20, 0.16);
-      transition: background 0.2s var(--spring);
+    .eye-row.selected .eye-row-title { font-weight: 700; color: #1e6bf1; }
+    .eye-row.is-hidden .eye-row-title { opacity: 0.45; }
+    .eye-btn {
+      cursor: pointer; border: none; background: transparent;
+      width: 26px; height: 26px; border-radius: 8px;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: #171614; transition: background 0.14s ease, opacity 0.14s ease;
+      flex: 0 0 auto;
     }
-    .ios-track::before {
-      content: ""; position: absolute; left: 2px; top: 2px;
-      width: 20px; height: 20px; border-radius: 999px;
-      background: #ffffff;
-      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
-      transition: transform 0.22s var(--spring);
+    .eye-btn:hover { background: rgba(23,22,20,0.07); }
+    .eye-btn.off { color: rgba(23,22,20,0.38); }
+    .eye-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .obj-sec-head { display: flex; align-items: center; gap: 6px; padding: 0 4px; }
+    .obj-hdr-pill {
+      cursor: pointer; border: none; border-radius: 999px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 9.5px; font-weight: 700; padding: 3.5px 8px;
+      display: inline-flex; align-items: center; gap: 3px;
+      transition: transform 0.12s ease, opacity 0.14s ease;
     }
-    .ios-switch input:checked + .ios-track { background: var(--ink); }
-    .ios-switch input:checked + .ios-track::before { transform: translateX(16px); }
+    .obj-hdr-pill:active { transform: scale(0.94); }
+    .obj-hdr-pill.def { background: #ebe8e1; color: #171614; }
+    .obj-hdr-pill.add { background: rgba(30, 107, 241, 0.12); color: #1e6bf1; }
+    .obj-empty-box {
+      display: flex; flex-direction: column; align-items: center; gap: 7px;
+      padding: 14px 4px; text-align: center;
+    }
+    .obj-empty-box p { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; color: rgba(23,22,20,0.52); }
+    .obj-empty-links { display: flex; gap: 12px; }
+    .obj-empty-links button {
+      cursor: pointer; border: none; background: transparent;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; font-weight: 600;
+    }
     #lighting-popover { bottom: 92px; left: 50%; transform: translateX(-50%); min-width: 256px; animation: popInCentered 0.22s var(--spring); }
     #objects-popover {
       bottom: 92px; left: 50%; transform: translateX(-50%);
@@ -631,60 +680,59 @@
     </div>
   </div>
 
-  <!-- Phanto iOS Layers Sheet (View Mode + Furnished/Unfurnished + 3D Floorplan + Overlays) -->
+  <!-- Phanto iOS DigitalTwinFloorsControlPanel (1:1 Match with iOS App) -->
   <div class="popover" id="mode-popover">
     <div class="layers-head">
       <span class="layers-head-title" id="lbl-render-mode">Layers</span>
-      <button class="layers-done-btn" id="btn-layers-done">Done</button>
+      <button class="layers-done-btn" id="btn-layers-done" title="Collapse Layers">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
+      </button>
     </div>
+    <div class="layers-scroll">
+      <!-- Mode Switcher Pill: [ 3D Floorplan | LiDAR ] -->
+      <div class="mode-switcher-pill">
+        <button class="mode-tab-btn" data-pres="floorplan3d" id="layer-fp3d">3D Floorplan</button>
+        <button class="mode-tab-btn active" data-pres="photoreal" id="pres-photoreal">LiDAR</button>
+      </div>
 
-    <div class="pop-title" style="margin-top:2px;">Presentation</div>
-    <div class="seg-row">
-      <button class="seg-btn active" data-pres="photoreal" id="pres-photoreal">Photoreal 3D</button>
-      <button class="seg-btn" data-pres="floorplan3d" id="layer-fp3d">3D Floorplan</button>
-    </div>
+      <!-- ARCHITECTURE Section (Eye Toggle Rows matching app) -->
+      <div class="layer-list">
+        <div class="layer-sec-label">ARCHITECTURE</div>
+        <div class="eye-row" id="row-arch-ceiling">
+          <button class="eye-row-title" id="btn-arch-ceiling-lbl">Ceiling</button>
+          <button class="eye-btn" id="btn-arch-ceiling" title="Toggle Ceiling"></button>
+        </div>
+        <div class="eye-row" id="row-arch-walls">
+          <button class="eye-row-title" id="btn-arch-walls-lbl">Walls</button>
+          <button class="eye-btn" id="btn-arch-walls" title="Toggle Walls"></button>
+        </div>
+        <div class="eye-row" id="row-arch-flooronly">
+          <button class="eye-row-title" id="btn-arch-flooronly-lbl">Floor Only</button>
+          <button class="eye-btn off" id="btn-arch-flooronly" title="Toggle Floor Only"></button>
+        </div>
+        <div class="eye-row" id="row-arch-walkpath">
+          <button class="eye-row-title" id="btn-arch-walkpath-lbl">Scan Path</button>
+          <button class="eye-btn off" id="btn-arch-walkpath" title="Toggle Scan Path"></button>
+        </div>
+        <div id="cut-height-wrap" style="display:none;flex-direction:column;gap:5px;padding:4px 6px 2px;">
+          <div style="font-size:10px;font-weight:700;color:rgba(23,22,20,0.52);display:flex;justify-content:space-between;font-family:ui-monospace,'SF Mono',monospace;">
+            <span id="lbl-cut-height">Ceiling Cut</span><span id="val-cut-height">68%</span>
+          </div>
+          <input type="range" id="cut-height-slider" min="40" max="100" value="68" />
+        </div>
+      </div>
 
-    <div class="pop-title" style="margin-top:2px;">Furnishing</div>
-    <div class="seg-row">
-      <button class="seg-btn active" data-furn="furnished" id="btn-furnished">Furnished</button>
-      <button class="seg-btn" data-furn="unfurnished" id="btn-unfurnished">Unfurnished</button>
-    </div>
+      <div class="layer-divider"></div>
 
-    <div class="pop-title" style="margin-top:4px;">Overlays</div>
-    <div class="layer-list">
-      <div class="layer-row">
-        <div class="layer-left">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>
-          <span class="layer-name" id="lbl-layer-photo360">360° Photo View</span>
+      <!-- OBJECTS (N) Dynamic Layer List (Default + Add + Individual Eye & Select/Edit/Delete) -->
+      <div class="layer-list">
+        <div class="obj-sec-head">
+          <span class="layer-sec-label" id="lbl-objects-count" style="padding:0;">OBJECTS (0)</span>
+          <span style="flex:1;"></span>
+          <button class="obj-hdr-pill def" id="btn-layers-default" title="Back to Default Objects">↺ Default</button>
+          <button class="obj-hdr-pill add" id="btn-layers-add" title="Add Object to Layer">+ Add</button>
         </div>
-        <label class="ios-switch"><input type="checkbox" id="chk-layer-photo360" checked><span class="ios-track"></span></label>
-      </div>
-      <div class="layer-row">
-        <div class="layer-left">
-          <svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M7.2 6H14a4 4 0 0 1 0 8h-4a4 4 0 0 0 0 8h6.8"/></svg>
-          <span class="layer-name" id="lbl-layer-walkpath">Walk path</span>
-        </div>
-        <label class="ios-switch"><input type="checkbox" id="chk-layer-walkpath"><span class="ios-track"></span></label>
-      </div>
-      <div class="layer-row">
-        <div class="layer-left">
-          <svg viewBox="0 0 24 24"><path d="M21.3 8.7l-6-6a1 1 0 0 0-1.4 0L2.7 13.9a1 1 0 0 0 0 1.4l6 6a1 1 0 0 0 1.4 0L21.3 10.1a1 1 0 0 0 0-1.4z"/></svg>
-          <span class="layer-name" id="lbl-layer-measures">Measurements</span>
-        </div>
-        <label class="ios-switch"><input type="checkbox" id="chk-layer-measures" checked><span class="ios-track"></span></label>
-      </div>
-      <div class="layer-row">
-        <div class="layer-left">
-          <svg viewBox="0 0 24 24"><path d="M4 12h16M4 6h16M4 18h10"/></svg>
-          <span class="layer-name" id="lbl-cut-height">Ceiling Cut</span>
-        </div>
-        <label class="ios-switch"><input type="checkbox" id="chk-layer-fp3d"><span class="ios-track"></span></label>
-      </div>
-      <div id="cut-height-wrap" style="display:none;flex-direction:column;gap:6px;padding:2px 4px 6px;">
-        <div style="font-size:10px;font-weight:700;color:rgba(23,22,20,0.52);display:flex;justify-content:space-between;font-family:ui-monospace,'SF Mono',monospace;">
-          <span>Cut Height</span><span id="val-cut-height">58%</span>
-        </div>
-        <input type="range" id="cut-height-slider" min="40" max="100" value="58" />
+        <div id="layers-objects-list"></div>
       </div>
     </div>
   </div>
@@ -1587,6 +1635,7 @@
         wg.add(cap);
         wg.position.set(mx, y0, mz);
         wg.rotation.y = -ang;
+        wg.userData.isArchWall = true;
         archFP3DGroup.add(wg);
       });
 
@@ -1643,6 +1692,7 @@
       });
 
       archFP3DBuilt = true;
+      if (typeof renderLayersObjectsList === 'function') renderLayersObjectsList();
     }
 
     function applyPresentationAndFurnishing() {
@@ -1727,8 +1777,6 @@
           m.needsUpdate = true;
         }
       });
-      const fpChk = document.getElementById('chk-layer-fp3d');
-      if (fpChk) fpChk.checked = ceilingCutActive;
       document.getElementById('cut-height-wrap').style.display = ceilingCutActive ? 'flex' : 'none';
       const slider = document.getElementById('cut-height-slider');
       const valLbl = document.getElementById('val-cut-height');
@@ -2930,6 +2978,7 @@
       selectedStagedObj = obj;
       closePopovers();
       syncStagedUI();
+      if (typeof renderLayersObjectsList === 'function') renderLayersObjectsList();
       showToast(lang === 'fr' ? `${obj.userData.label} ajouté · Glissez pour déplacer` : `${obj.userData.label} placed · Drag to move`, 2400);
     }
 
@@ -3374,37 +3423,191 @@
       const pop = document.getElementById('mode-popover');
       const open = pop.style.display === 'flex';
       closePopovers();
-      if (!open) { pop.style.display = 'flex'; document.getElementById('btn-modes').classList.add('active'); }
+      if (!open) { syncArchitectureEyeRows(); renderLayersObjectsList(); pop.style.display = 'flex'; document.getElementById('btn-modes').classList.add('active'); }
     };
+    const EYE_OPEN_SVG = '<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const EYE_OFF_SVG = '<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+    let archWallsVisible = true;
+    let archFloorOnlyActive = false;
+
+    function syncArchitectureEyeRows() {
+      const ceilOn = !ceilingCutActive;
+      const setEye = (btnId, rowId, isOn) => {
+        const b = document.getElementById(btnId);
+        const r = document.getElementById(rowId);
+        if (b) { b.innerHTML = isOn ? EYE_OPEN_SVG : EYE_OFF_SVG; b.classList.toggle('off', !isOn); }
+        if (r) r.classList.toggle('is-hidden', !isOn);
+      };
+      setEye('btn-arch-ceiling', 'row-arch-ceiling', ceilOn);
+      setEye('btn-arch-walls', 'row-arch-walls', archWallsVisible && !archFloorOnlyActive);
+      setEye('btn-arch-flooronly', 'row-arch-flooronly', archFloorOnlyActive);
+      setEye('btn-arch-walkpath', 'row-arch-walkpath', walkPathLayerEnabled);
+
+      // Apply walls / floor-only visibility to real 3D Floorplan walls & objects
+      if (archFP3DGroup) {
+        archFP3DGroup.children.forEach((child) => {
+          if (child === archFP3DFurnitureGroup) return;
+          if (child.userData && child.userData.isArchWall) {
+            child.visible = archWallsVisible && !archFloorOnlyActive;
+          }
+        });
+      }
+      if (archFloorOnlyActive) {
+        ceilingCutActive = true;
+        ceilingCutRatio = 0.16;
+        updateCeilingClipPlane();
+      }
+    }
+
+    function getAllLayerObjects() {
+      const all = [];
+      archFP3DFurnitureGroup.children.forEach((o) => all.push(o));
+      stagedObjects.forEach((o) => { if (!all.includes(o)) all.push(o); });
+      return all;
+    }
+
+    function renderLayersObjectsList() {
+      const listEl = document.getElementById('layers-objects-list');
+      const countEl = document.getElementById('lbl-objects-count');
+      if (!listEl) return;
+      const objs = getAllLayerObjects();
+      if (countEl) countEl.textContent = `OBJECTS (${objs.length})`;
+
+      if (!objs.length) {
+        listEl.innerHTML = `
+          <div class="obj-empty-box">
+            <p>No 3D objects placed</p>
+            <div class="obj-empty-links">
+              <button id="btn-empty-add" style="color:#1e6bf1;">Add from catalog</button>
+              <button id="btn-empty-default" style="color:#171614;">Back to default</button>
+            </div>
+          </div>`;
+        const aBtn = document.getElementById('btn-empty-add');
+        const dBtn = document.getElementById('btn-empty-default');
+        if (aBtn) aBtn.onclick = () => {
+          closePopovers();
+          document.getElementById('objects-popover').style.display = 'flex';
+          document.getElementById('btn-objects').classList.add('active');
+        };
+        if (dBtn) dBtn.onclick = () => resetLayerObjectsToDefault();
+        return;
+      }
+
+      listEl.innerHTML = '';
+      objs.forEach((obj) => {
+        const isSel = (selectedStagedObj === obj);
+        const isVis = obj.visible !== false;
+        const row = document.createElement('div');
+        row.className = `eye-row${isSel ? ' selected' : ''}${isVis ? '' : ' is-hidden'}`;
+
+        const nameBtn = document.createElement('button');
+        nameBtn.className = 'eye-row-title';
+        nameBtn.textContent = obj.userData.label || 'Object';
+        nameBtn.onclick = () => {
+          selectedStagedObj = (selectedStagedObj === obj) ? null : obj;
+          syncStagedUI();
+          renderLayersObjectsList();
+        };
+
+        const eyeBtn = document.createElement('button');
+        eyeBtn.className = `eye-btn${isVis ? '' : ' off'}`;
+        eyeBtn.innerHTML = isVis ? EYE_OPEN_SVG : EYE_OFF_SVG;
+        eyeBtn.title = isVis ? 'Hide object' : 'Show object';
+        eyeBtn.onclick = (e) => {
+          e.stopPropagation();
+          obj.visible = !isVis;
+          if (!obj.visible && selectedStagedObj === obj) { selectedStagedObj = null; syncStagedUI(); }
+          renderLayersObjectsList();
+        };
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'eye-btn off';
+        delBtn.innerHTML = '<svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+        delBtn.title = 'Remove object';
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (obj.parent) obj.parent.remove(obj);
+          const idx = stagedObjects.indexOf(obj);
+          if (idx >= 0) stagedObjects.splice(idx, 1);
+          if (selectedStagedObj === obj) { selectedStagedObj = null; syncStagedUI(); }
+          renderLayersObjectsList();
+        };
+
+        row.append(nameBtn, eyeBtn, delBtn);
+        listEl.appendChild(row);
+      });
+    }
+
+    function resetLayerObjectsToDefault() {
+      while (stagedObjects.length) stagedObjectsGroup.remove(stagedObjects.pop());
+      selectedStagedObj = null;
+      if (realFloorPlanData) {
+        buildRealFloorPlan3DFromAppJSON(realFloorPlanData);
+      }
+      archWallsVisible = true;
+      archFloorOnlyActive = false;
+      furnishingMode = 'furnished';
+      applyPresentationAndFurnishing();
+      syncStagedUI();
+      syncArchitectureEyeRows();
+      renderLayersObjectsList();
+      showToast(lang === 'fr' ? 'Objets restaurés par défaut' : 'Restored default objects', 2000);
+    }
+
     document.getElementById('btn-layers-done').onclick = () => closePopovers();
     document.querySelectorAll('[data-pres]').forEach(b => {
-      b.onclick = () => setFloorplan3DLayer(b.dataset.pres === 'floorplan3d');
-    });
-    document.querySelectorAll('[data-furn]').forEach(b => {
       b.onclick = () => {
-        furnishingMode = b.dataset.furn;
-        applyPresentationAndFurnishing();
-        showToast(furnishingMode === 'unfurnished'
-          ? (lang === 'fr' ? 'Vue non meublée active' : 'Unfurnished view active')
-          : (lang === 'fr' ? 'Vue meublée restaurée' : 'Furnished view restored'), 2000);
+        setFloorplan3DLayer(b.dataset.pres === 'floorplan3d');
+        syncArchitectureEyeRows();
       };
     });
-    document.getElementById('chk-layer-fp3d').onchange = (e) => {
-      ceilingCutActive = e.target.checked;
+    const toggleCeilingAction = () => {
+      archFloorOnlyActive = false;
+      ceilingCutActive = !ceilingCutActive;
+      if (ceilingCutActive && ceilingCutRatio > 0.85) ceilingCutRatio = 0.68;
       updateCeilingClipPlane();
+      syncArchitectureEyeRows();
     };
-    document.getElementById('chk-layer-photo360').onchange = (e) => {
-      photo360LayerEnabled = e.target.checked;
-      if (!photo360LayerEnabled) { photo360Group.visible = false; photo360DomeAlpha = 0; }
+    document.getElementById('btn-arch-ceiling').onclick = toggleCeilingAction;
+    document.getElementById('btn-arch-ceiling-lbl').onclick = toggleCeilingAction;
+
+    const toggleWallsAction = () => {
+      archFloorOnlyActive = false;
+      archWallsVisible = !archWallsVisible;
+      syncArchitectureEyeRows();
     };
-    document.getElementById('chk-layer-walkpath').onchange = (e) => {
-      walkPathLayerEnabled = e.target.checked;
+    document.getElementById('btn-arch-walls').onclick = toggleWallsAction;
+    document.getElementById('btn-arch-walls-lbl').onclick = toggleWallsAction;
+
+    const toggleFloorOnlyAction = () => {
+      archFloorOnlyActive = !archFloorOnlyActive;
+      if (!archFloorOnlyActive) {
+        ceilingCutActive = false;
+        ceilingCutRatio = 0.68;
+        updateCeilingClipPlane();
+      }
+      syncArchitectureEyeRows();
+    };
+    document.getElementById('btn-arch-flooronly').onclick = toggleFloorOnlyAction;
+    document.getElementById('btn-arch-flooronly-lbl').onclick = toggleFloorOnlyAction;
+
+    const toggleWalkPathAction = () => {
+      walkPathLayerEnabled = !walkPathLayerEnabled;
       walkPathGroup.visible = walkPathLayerEnabled;
+      syncArchitectureEyeRows();
     };
-    document.getElementById('chk-layer-measures').onchange = (e) => {
-      measureGroup.visible = e.target.checked;
-      labelsRoot.style.display = e.target.checked ? 'block' : 'none';
+    document.getElementById('btn-arch-walkpath').onclick = toggleWalkPathAction;
+    document.getElementById('btn-arch-walkpath-lbl').onclick = toggleWalkPathAction;
+
+    document.getElementById('btn-layers-default').onclick = resetLayerObjectsToDefault;
+    document.getElementById('btn-layers-add').onclick = () => {
+      closePopovers();
+      document.getElementById('objects-popover').style.display = 'flex';
+      document.getElementById('btn-objects').classList.add('active');
     };
+    syncArchitectureEyeRows();
+    renderLayersObjectsList();
     document.getElementById('cut-height-slider').oninput = (e) => {
       const pct = Number(e.target.value);
       ceilingCutRatio = pct / 100;
@@ -3453,6 +3656,7 @@
       selectedStagedObj = null;
       closePopovers();
       syncStagedUI();
+      if (typeof renderLayersObjectsList === 'function') renderLayersObjectsList();
     };
 
     document.getElementById('btn-light').onclick = (e) => {
