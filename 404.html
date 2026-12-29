@@ -198,7 +198,56 @@
       z-index: 26; display: none; flex-direction: column; gap: 10px;
       min-width: 224px;
     }
-    #mode-popover { top: 106px; left: 22px; animation: popIn 0.22s var(--spring); }
+    #mode-popover {
+      top: 106px; left: 22px; width: min(306px, calc(100vw - 32px));
+      padding: 15px 16px 14px; gap: 10px;
+      animation: popIn 0.22s var(--spring);
+    }
+    .layers-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 4px; border-bottom: 1px solid rgba(23,22,20,0.07); }
+    .layers-head-title {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 13.5px; font-weight: 700; color: var(--ink); letter-spacing: -0.1px;
+    }
+    .layers-done-btn {
+      cursor: pointer; border: none; border-radius: 999px;
+      background: var(--ink); color: var(--cream);
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11px; font-weight: 700; padding: 5px 13px;
+      transition: transform 0.14s var(--spring), opacity 0.14s ease;
+    }
+    .layers-done-btn:active { transform: scale(0.94); opacity: 0.85; }
+    .layer-list { display: flex; flex-direction: column; gap: 2px; }
+    .layer-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 8px 4px; border-radius: 12px;
+      transition: background 0.14s ease;
+    }
+    .layer-row:hover { background: rgba(23, 22, 20, 0.035); }
+    .layer-row.disabled { opacity: 0.56; pointer-events: none; }
+    .layer-left { display: flex; align-items: center; gap: 11px; min-width: 0; }
+    .layer-left svg { width: 16px; height: 16px; stroke: var(--ink); fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+    .layer-name {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 12px; font-weight: 600; color: var(--ink);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    /* Native iOS-style Sliding Toggle Switch */
+    .ios-switch { position: relative; display: inline-block; width: 40px; height: 24px; flex: 0 0 auto; cursor: pointer; }
+    .ios-switch input { opacity: 0; width: 0; height: 0; }
+    .ios-track {
+      position: absolute; inset: 0; border-radius: 999px;
+      background: rgba(23, 22, 20, 0.16);
+      transition: background 0.2s var(--spring);
+    }
+    .ios-track::before {
+      content: ""; position: absolute; left: 2px; top: 2px;
+      width: 20px; height: 20px; border-radius: 999px;
+      background: #ffffff;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
+      transition: transform 0.22s var(--spring);
+    }
+    .ios-switch input:checked + .ios-track { background: var(--ink); }
+    .ios-switch input:checked + .ios-track::before { transform: translateX(16px); }
     #lighting-popover { bottom: 92px; left: 50%; transform: translateX(-50%); min-width: 256px; animation: popInCentered 0.22s var(--spring); }
     #objects-popover {
       bottom: 92px; left: 50%; transform: translateX(-50%);
@@ -581,18 +630,61 @@
     </div>
   </div>
 
-  <!-- Layers / 3D Floorplan Cutaway Popover -->
+  <!-- Phanto iOS Layers Sheet List (Matches DigitalTwinLayersSheet 1:1) -->
   <div class="popover" id="mode-popover">
-    <div class="pop-title" id="lbl-render-mode">Vue 3D</div>
-    <div class="seg-row">
-      <button class="seg-btn active" data-layer="photo3d" id="layer-photo3d">Photo 3D</button>
-      <button class="seg-btn" data-layer="floorplan3d" id="layer-fp3d">Floorplan 3D</button>
+    <div class="layers-head">
+      <span class="layers-head-title" id="lbl-render-mode">Layers</span>
+      <button class="layers-done-btn" id="btn-layers-done">Done</button>
     </div>
-    <div id="cut-height-wrap" style="display:none;flex-direction:column;gap:4px;margin-top:2px;">
-      <label style="font-size:11px;font-weight:700;color:rgba(27,25,23,0.60);display:flex;justify-content:space-between;">
-        <span id="lbl-cut-height">Coupe plafond</span><span id="val-cut-height">78%</span>
-      </label>
-      <input type="range" id="cut-height-slider" min="40" max="100" value="78" style="width:100%;accent-color:#1B1917;" />
+    <div class="layer-list">
+      <div class="layer-row">
+        <div class="layer-left">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="14" y2="12"/><line x1="14" y1="3" x2="14" y2="21"/></svg>
+          <span class="layer-name" id="layer-fp3d">3D Floorplan</span>
+        </div>
+        <label class="ios-switch"><input type="checkbox" id="chk-layer-fp3d"><span class="ios-track"></span></label>
+      </div>
+      <div id="cut-height-wrap" style="display:none;flex-direction:column;gap:6px;padding:4px 4px 8px;">
+        <label style="font-size:10.5px;font-weight:700;color:rgba(23,22,20,0.56);display:flex;justify-content:space-between;font-family:ui-monospace,'SF Mono',monospace;">
+          <span id="lbl-cut-height">Ceiling Cut</span><span id="val-cut-height">58%</span>
+        </label>
+        <input type="range" id="cut-height-slider" min="40" max="100" value="58" />
+      </div>
+      <div class="layer-row">
+        <div class="layer-left">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>
+          <span class="layer-name" id="lbl-layer-photo360">360° Photo View</span>
+        </div>
+        <label class="ios-switch"><input type="checkbox" id="chk-layer-photo360" checked><span class="ios-track"></span></label>
+      </div>
+      <div class="layer-row">
+        <div class="layer-left">
+          <svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M7.2 6H14a4 4 0 0 1 0 8h-4a4 4 0 0 0 0 8h6.8"/></svg>
+          <span class="layer-name" id="lbl-layer-walkpath">Walk path</span>
+        </div>
+        <label class="ios-switch"><input type="checkbox" id="chk-layer-walkpath"><span class="ios-track"></span></label>
+      </div>
+      <div class="layer-row">
+        <div class="layer-left">
+          <svg viewBox="0 0 24 24"><path d="M21.3 8.7l-6-6a1 1 0 0 0-1.4 0L2.7 13.9a1 1 0 0 0 0 1.4l6 6a1 1 0 0 0 1.4 0L21.3 10.1a1 1 0 0 0 0-1.4z"/></svg>
+          <span class="layer-name" id="lbl-layer-measures">Measurements</span>
+        </div>
+        <label class="ios-switch"><input type="checkbox" id="chk-layer-measures" checked><span class="ios-track"></span></label>
+      </div>
+      <div class="layer-row">
+        <div class="layer-left">
+          <svg viewBox="0 0 24 24"><path d="M4 11V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3"/><path d="M2 11h20v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5z"/></svg>
+          <span class="layer-name" id="lbl-layer-objects">Staged Objects</span>
+        </div>
+        <label class="ios-switch"><input type="checkbox" id="chk-layer-objects" checked><span class="ios-track"></span></label>
+      </div>
+      <div class="layer-row disabled">
+        <div class="layer-left">
+          <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+          <span class="layer-name">Photogrammetry Mesh</span>
+        </div>
+        <label class="ios-switch"><input type="checkbox" checked disabled><span class="ios-track"></span></label>
+      </div>
     </div>
   </div>
 
@@ -760,7 +852,7 @@
         measure: 'Mesurer',
         photos: 'Photos',
         floorplan: 'Plan 2D',
-        renderMode: 'Vue 3D', cutHeight: 'Coupe plafond', fp3dLabel: 'Plan 3D',
+        renderMode: 'Layers', cutHeight: 'Coupe plafond', fp3dLabel: 'Plan 3D',
         lighting: 'Éclairage',
         bright: 'Luminosité',
         undo: 'Annuler',
@@ -785,7 +877,7 @@
         measure: 'Measure',
         photos: 'Photos',
         floorplan: '2D Plan',
-        renderMode: '3D View', cutHeight: 'Ceiling Cut', fp3dLabel: 'Floorplan 3D',
+        renderMode: 'Layers', cutHeight: 'Ceiling Cut', fp3dLabel: 'Floorplan 3D',
         lighting: 'Lighting',
         bright: 'Brightness',
         undo: 'Undo',
@@ -910,6 +1002,36 @@
     let photo360DomeAlpha = 0.0;
     let photo360TargetAlpha = 0.0;
     let photo360Ready = false;
+    let photo360LayerEnabled = true;
+    let walkPathLayerEnabled = false;
+    const walkPathGroup = new THREE.Group();
+    walkPathGroup.visible = false;
+    scene.add(walkPathGroup);
+
+    function rebuildWalkPathRibbon() {
+      while (walkPathGroup.children.length) walkPathGroup.remove(walkPathGroup.children[0]);
+      if (photoNodes.length < 2) return;
+      const pts = photoNodes.map((n) => {
+        const p = new THREE.Vector3(n.pos[0], n.pos[1], n.pos[2]).add(photoPosOffset);
+        const c = clampInsideBounds(new THREE.Vector3(p.x, floorY + 0.06, p.z));
+        return c;
+      });
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tubeGeo = new THREE.TubeGeometry(curve, Math.max(24, pts.length * 10), 0.018, 8, false);
+      const tubeMat = new THREE.MeshBasicMaterial({ color: 0x1e6bf1, transparent: true, opacity: 0.9, depthTest: false });
+      const tube = new THREE.Mesh(tubeGeo, tubeMat);
+      tube.renderOrder = 960;
+      walkPathGroup.add(tube);
+      const dotGeo = new THREE.CircleGeometry(0.055, 20).rotateX(-Math.PI / 2);
+      const dotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, depthTest: false });
+      pts.forEach((pt) => {
+        const d = new THREE.Mesh(dotGeo, dotMat);
+        d.position.set(pt.x, floorY + 0.065, pt.z);
+        d.renderOrder = 961;
+        walkPathGroup.add(d);
+      });
+      walkPathGroup.visible = walkPathLayerEnabled;
+    }
     let photoPosOffset = new THREE.Vector3();
 
     function applyFirstPersonCamera() {
@@ -1039,6 +1161,7 @@
         photo360Group.add(mesh);
         photo360Materials.push(mat);
       });
+      rebuildWalkPathRibbon();
     }
 
     // Model State
@@ -1099,9 +1222,8 @@
           m.needsUpdate = true;
         }
       });
-      document.querySelectorAll('[data-layer]').forEach(b => {
-        b.classList.toggle('active', (b.dataset.layer === 'floorplan3d') === ceilingCutActive);
-      });
+      const fpChk = document.getElementById('chk-layer-fp3d');
+      if (fpChk) fpChk.checked = ceilingCutActive;
       document.getElementById('cut-height-wrap').style.display = ceilingCutActive ? 'flex' : 'none';
       const slider = document.getElementById('cut-height-slider');
       const valLbl = document.getElementById('val-cut-height');
@@ -2596,9 +2718,24 @@
       closePopovers();
       if (!open) { pop.style.display = 'flex'; document.getElementById('btn-modes').classList.add('active'); }
     };
-    document.querySelectorAll('[data-layer]').forEach(b => {
-      b.onclick = () => setFloorplan3DLayer(b.dataset.layer === 'floorplan3d');
-    });
+    document.getElementById('btn-layers-done').onclick = () => closePopovers();
+    document.getElementById('chk-layer-fp3d').onchange = (e) => setFloorplan3DLayer(e.target.checked);
+    document.getElementById('chk-layer-photo360').onchange = (e) => {
+      photo360LayerEnabled = e.target.checked;
+      if (!photo360LayerEnabled) { photo360Group.visible = false; photo360DomeAlpha = 0; }
+    };
+    document.getElementById('chk-layer-walkpath').onchange = (e) => {
+      walkPathLayerEnabled = e.target.checked;
+      walkPathGroup.visible = walkPathLayerEnabled;
+    };
+    document.getElementById('chk-layer-measures').onchange = (e) => {
+      measureGroup.visible = e.target.checked;
+      labelsRoot.style.display = e.target.checked ? 'block' : 'none';
+    };
+    document.getElementById('chk-layer-objects').onchange = (e) => {
+      stagedObjectsGroup.visible = e.target.checked;
+      if (!e.target.checked) { selectedStagedObj = null; syncStagedUI(); }
+    };
     document.getElementById('cut-height-slider').oninput = (e) => {
       const pct = Number(e.target.value);
       ceilingCutRatio = pct / 100;
@@ -2755,7 +2892,7 @@
         }
         // Matterport 360° Photo Dome crossfade:
         // Full crisp 360° real iPhone photography when standing inside; dips into 3D mesh during walk glides, Ruler, or Object Staging!
-        const wantsPhoto360 = photo360Ready && !measureMode && stagedObjects.length === 0;
+        const wantsPhoto360 = photo360Ready && photo360LayerEnabled && !measureMode && stagedObjects.length === 0;
         const movingNow = Boolean(camAnim && camAnim.isFirstPerson) || keysDown.size > 0;
         photo360TargetAlpha = wantsPhoto360 ? (movingNow ? 0.12 : 1.0) : 0.0;
         photo360DomeAlpha += (photo360TargetAlpha - photo360DomeAlpha) * Math.min(1, dt * 8.5);
