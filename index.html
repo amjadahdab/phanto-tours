@@ -1032,6 +1032,104 @@
       uPhotoTanV: { value: 0.52 }
     };
 
+    // =========================================================================
+    // Matterport Virtual 360° Equirectangular Sweep Skybox Engine
+    // Uses 2048x1024 seamless 360° equirectangular sweeps baked on iPhone GPU
+    // from the user's continuous Polycam walk:
+    //  • Standing at Sweep -> 100% pure 360° panorama (Orbit mesh hidden, ZERO bleed!)
+    //  • Walking to next spot -> smooth 560ms 3D LiDAR depth-glide transition!
+    // =========================================================================
+    let virtualSweeps = [];
+    let activeSweepIdx = -1;
+    let panoAlpha = 0.0;
+    const sweepTexCache = new Map();
+
+    const panoSphereGeo = new THREE.SphereGeometry(42, 64, 40);
+    panoSphereGeo.scale(-1, 1, 1); // inward-facing equirectangular dome
+    // Align Three.js sphere u=0.5 (-Z) with VirtualSweepPanoramaBaker's theta=(u-0.5)*2pi
+    panoSphereGeo.rotateY(Math.PI * 0.5);
+    const panoMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.0,
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.FrontSide
+    });
+    const panoSphere = new THREE.Mesh(panoSphereGeo, panoMat);
+    panoSphere.visible = false;
+    panoSphere.renderOrder = 25;
+    panoSphere.frustumCulled = false;
+    scene.add(panoSphere);
+
+    function loadSweepTexture(idx, onReady) {
+      if (idx < 0 || idx >= virtualSweeps.length) return null;
+      let tex = sweepTexCache.get(idx);
+      if (tex) {
+        if (tex.userData && tex.userData.loaded && onReady) onReady(tex);
+        return tex;
+      }
+      tex = livePhotoLoader.load(virtualSweeps[idx].url, () => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.needsUpdate = true;
+        tex.userData.loaded = true;
+        if (onReady) onReady(tex);
+      });
+      sweepTexCache.set(idx, tex);
+      return tex;
+    }
+
+    function activateVirtualSweep(idx) {
+      if (idx < 0 || idx >= virtualSweeps.length) return;
+      activeSweepIdx = idx;
+      loadSweepTexture(idx, (tex) => {
+        if (activeSweepIdx === idx) {
+          panoMat.map = tex;
+          panoMat.needsUpdate = true;
+        }
+      });
+      // Preload neighbor sweeps silently for instant transitions
+      if (idx + 1 < virtualSweeps.length) loadSweepTexture(idx + 1);
+      if (idx - 1 >= 0) loadSweepTexture(idx - 1);
+    }
+
+    function findNearestSweep(worldPt) {
+      if (!virtualSweeps.length) return -1;
+      let best = 0, bestD = Infinity;
+      for (let i = 0; i < virtualSweeps.length; i++) {
+        const p = virtualSweeps[i].pos;
+        const d = Math.hypot(p[0] - worldPt.x, p[2] - worldPt.z);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      return best;
+    }
+
+    function updateVirtualSweepPano(dt) {
+      const hasLoadedSweep = virtualSweeps.length > 0 && activeSweepIdx >= 0 && panoMat.map != null;
+      const wantPano = hasLoadedSweep
+        && photo360LayerEnabled
+        && viewMode === 'inside'
+        && presentationLayer === 'photoreal'
+        && !measureMode
+        && stagedObjects.length === 0;
+      const glidingNow = Boolean(camAnim && camAnim.isFirstPerson) || keysDown.size > 0;
+      const target = wantPano ? (glidingNow ? 0.0 : 1.0) : 0.0;
+      panoAlpha += (target - panoAlpha) * Math.min(1, dt * 8.5);
+      panoSphere.visible = panoAlpha > 0.015;
+      if (panoSphere.visible) {
+        panoSphere.position.copy(fpPos);
+        panoMat.opacity = panoAlpha;
+      }
+      // Strict Matterport purity: while locked into a full 360° sweep panorama,
+      // hide modelRoot so ZERO Orbit mesh can ever bleed through!
+      if (modelRoot && presentationLayer === 'photoreal') {
+        modelRoot.visible = !(panoSphere.visible && panoAlpha >= 0.97 && viewMode === 'inside' && !measureMode);
+      }
+    }
+
     function applyFirstPersonCamera() {
       const cosP = Math.cos(fpPitch);
       const lookDir = new THREE.Vector3(
@@ -1643,8 +1741,18 @@
     }
 
     function glideToFloorPoint(hitPoint) {
+      if (virtualSweeps.length > 0 && photo360LayerEnabled) {
+        const nextIdx = findNearestSweep(hitPoint);
+        if (nextIdx >= 0) {
+          const sw = virtualSweeps[nextIdx];
+          activateVirtualSweep(nextIdx);
+          const destPos = new THREE.Vector3(sw.pos[0], sw.pos[1], sw.pos[2]);
+          animateFirstPersonTo(destPos, fpYaw, fpPitch, 560, 64);
+          return;
+        }
+      }
       const destPos = clampInsideBounds(new THREE.Vector3(hitPoint.x, floorY + 1.52, hitPoint.z));
-      animateFirstPersonTo(destPos, fpYaw, fpPitch, 560, 68);
+      animateFirstPersonTo(destPos, fpYaw, fpPitch, 560, 64);
     }
 
     // Wheel / Trackpad & Two-Finger Pinch in Inside mode:
@@ -1917,7 +2025,7 @@
       const activeTarget = (presentationLayer === 'floorplan3d') ? archFP3DGroup : modelRoot;
       const hits = raycaster.intersectObject(activeTarget, true);
       for (const h of hits) {
-        if (!h.object.visible) continue;
+        if (!h.object.visible && !(panoSphere.visible && viewMode === 'inside')) continue;
         if (ceilingCutActive && h.point.y > ceilingClipPlane.constant + 0.002) continue;
         const n = h.face
           ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize()
@@ -2401,6 +2509,7 @@
         if (badge) badge.textContent = '5000K';
       }
       for (const pm of photoMaterials) pm.color.setHex(tintHex);
+      panoMat.color.setHex(tintHex);
       for (const dm of photo360Materials) dm.uniforms.uTint.value.setHex(tintHex);
     }
 
@@ -2640,10 +2749,21 @@
         const res = await fetch(manifestUrl);
         if (!res.ok) return;
         const json = await res.json();
-        if (json && Array.isArray(json.nodes) && json.nodes.length) {
+        if (json) {
           photosManifestAligned = Boolean(json.aligned);
-          photoNodes = json.nodes;
-          buildStationPucks();
+          if (Array.isArray(json.sweeps) && json.sweeps.length) {
+            virtualSweeps = json.sweeps;
+            activateVirtualSweep(0);
+            if (viewMode === 'inside' && !camAnim) {
+              const s0 = virtualSweeps[0];
+              fpPos.set(s0.pos[0], s0.pos[1], s0.pos[2]);
+              applyFirstPersonCamera();
+            }
+          }
+          if (Array.isArray(json.nodes) && json.nodes.length) {
+            photoNodes = json.nodes;
+            buildStationPucks();
+          }
         }
       } catch (_) {}
     }
@@ -3131,9 +3251,13 @@
           fpPitchVel *= 0.88;
           applyFirstPersonCamera();
         }
-        updateGeometryLockedLivePhoto(dt);
+        updateVirtualSweepPano(dt);
+        if (!panoSphere.visible || panoAlpha < 0.95) updateGeometryLockedLivePhoto(dt);
       } else {
         livePhotoUniforms.uLiveMix.value = 0.0;
+        panoSphere.visible = false;
+        panoAlpha = 0.0;
+        if (modelRoot && presentationLayer === 'photoreal') modelRoot.visible = true;
         controls.update();
       }
       if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
