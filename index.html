@@ -653,29 +653,16 @@
     <span>LAYERS</span>
   </button>
 
-  <!-- Phanto Right Floating Spatial Mode Capsules (with slide-out hover labels) -->
+  <!-- Phanto Right Floating Mode Switch (Walkthrough | Orbit — Zero Duplicates) -->
   <div class="hud-right">
     <div class="rail-capsule">
-      <button class="icon-btn active" id="btn-inside" data-tip="360° Walkthrough">
-        <svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M10 21v-6h4v6"/></svg>
-        <span id="lbl-inside" style="display:none;">Visite</span>
+      <button class="icon-btn active" id="btn-inside" data-tip="Walkthrough">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="M9 20l2-6-2-3 4-2 2 3 3 1"/><path d="M13 14l2 6"/></svg>
+        <span id="lbl-inside" style="display:none;">Walkthrough</span>
       </button>
-      <button class="icon-btn" id="btn-dollhouse" data-tip="3D Dollhouse">
+      <button class="icon-btn" id="btn-dollhouse" data-tip="Orbit 3D">
         <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-        <span id="lbl-dollhouse" style="display:none;">Maquette</span>
-      </button>
-      <button class="icon-btn" id="btn-topdown" data-tip="Floorplan 3D">
-        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="14" y2="12"/><line x1="14" y1="3" x2="14" y2="21"/></svg>
-        <span id="lbl-topdown" style="display:none;">Vue plan</span>
-      </button>
-    </div>
-    <div class="rail-capsule">
-      <button class="icon-btn" id="btn-photos" style="display:none;" data-tip="Capture Photos">
-        <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-        <span id="lbl-photos" style="display:none;">Photos</span>
-      </button>
-      <button class="icon-btn" id="btn-reset" data-tip="Reset View">
-        <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+        <span id="lbl-dollhouse" style="display:none;">Orbit</span>
       </button>
     </div>
   </div>
@@ -896,9 +883,7 @@
       document.getElementById('loading-text').textContent = t.loading;
       document.getElementById('lbl-inside').textContent = t.inside;
       document.getElementById('lbl-dollhouse').textContent = t.dollhouse;
-      document.getElementById('lbl-topdown').textContent = t.topdown;
       document.getElementById('lbl-measure').textContent = t.measure;
-      document.getElementById('lbl-photos').textContent = t.photos;
       document.getElementById('lbl-floorplan').textContent = t.floorplan;
       document.getElementById('lbl-render-mode').textContent = t.renderMode;
       document.getElementById('lbl-cut-height').textContent = t.cutHeight;
@@ -1735,12 +1720,18 @@
     // Smooth Camera Glide Animation
     let camAnim = null;
     function animateCameraTo(targetPos, targetLook, durationMs = 650, fov = 66) {
+      const curLook = new THREE.Vector3();
+      camera.getWorldDirection(curLook);
+      const fromTgt = (viewMode === 'inside')
+        ? camera.position.clone().addScaledVector(curLook, 1.5)
+        : controls.target.clone();
       camAnim = {
+        isFirstPerson: false,
         startTime: performance.now(),
         duration: durationMs,
         fromPos: camera.position.clone(),
         toPos: targetPos.clone(),
-        fromTarget: controls.target.clone(),
+        fromTarget: fromTgt,
         toTarget: targetLook.clone(),
         fromFov: camera.fov,
         toFov: fov
@@ -1748,8 +1739,9 @@
     }
 
     function setActiveDock(id) {
-      ['btn-inside', 'btn-dollhouse', 'btn-topdown'].forEach(k => {
-        document.getElementById(k).classList.toggle('active', k === id);
+      ['btn-inside', 'btn-dollhouse'].forEach(k => {
+        const el = document.getElementById(k);
+        if (el) el.classList.toggle('active', k === id);
       });
     }
 
@@ -1831,7 +1823,6 @@
         div.ondblclick = () => openPhotoLightbox(idx);
         reel.appendChild(div);
       });
-      document.getElementById('btn-photos').style.display = 'inline-flex';
       buildPhoto360Dome();
     }
 
@@ -1898,6 +1889,12 @@
       updateCeilingClipPlane();
       setActiveDock('btn-inside');
       stationPucksGroup.visible = false;
+      // Seed First-Person start from current camera so Orbit -> Walkthrough glides smoothly
+      fpPos.copy(camera.position);
+      const curD = new THREE.Vector3();
+      camera.getWorldDirection(curD);
+      fpYaw = Math.atan2(curD.x, -curD.z);
+      fpPitch = Math.max(-1.2, Math.min(1.2, Math.asin(Math.max(-1, Math.min(1, curD.y)))));
       // Disable OrbitControls in Inside mode -> true Matterport 360° First-Person head camera!
       controls.enabled = false;
       fpYawVel = 0;
@@ -3266,9 +3263,8 @@
     }
 
     // UI Bindings
-    document.getElementById('btn-inside').onclick = () => enterInside(true, Math.max(0, activeStationIdx));
-    document.getElementById('btn-dollhouse').onclick = () => enterDollhouse(true);
-    document.getElementById('btn-topdown').onclick = () => enterTopDown(true);
+    document.getElementById('btn-inside').onclick = (e) => { e.stopPropagation(); closePopovers(); enterInside(true, Math.max(0, activeStationIdx)); };
+    document.getElementById('btn-dollhouse').onclick = (e) => { e.stopPropagation(); closePopovers(); enterDollhouse(true); };
 
     document.getElementById('btn-modes').onclick = (e) => {
       e.stopPropagation();
@@ -3447,17 +3443,7 @@
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
       else document.exitFullscreen?.();
     };
-    document.getElementById('btn-reset').onclick = () => {
-      if (viewMode === 'inside') enterInside(true, Math.max(0, activeStationIdx));
-      else if (viewMode === 'topdown') enterTopDown(true);
-      else enterDollhouse(true);
-    };
 
-    document.getElementById('btn-photos').onclick = () => {
-      photoReelOpen = !photoReelOpen;
-      document.getElementById('btn-photos').classList.toggle('active', photoReelOpen);
-      document.getElementById('photo-reel-bar').style.display = photoReelOpen ? 'flex' : 'none';
-    };
 
     document.getElementById('btn-measure').onclick = () => {
       measureMode = !measureMode;
@@ -3518,10 +3504,15 @@
         } else {
           camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, ease);
           controls.target.lerpVectors(camAnim.fromTarget, camAnim.toTarget, ease);
+          camera.lookAt(controls.target);
           camera.fov = THREE.MathUtils.lerp(camAnim.fromFov, camAnim.toFov, ease);
           camera.updateProjectionMatrix();
         }
-        if (t >= 1) camAnim = null;
+        if (t >= 1) {
+          const wasOrbit = !camAnim.isFirstPerson;
+          camAnim = null;
+          if (wasOrbit) controls.update();
+        }
       }
       stepKeyboardWalk(dt);
       if (viewMode === 'inside') {
@@ -3540,7 +3531,7 @@
         panoAlpha = 0.0;
         if (walkthroughBackdropBox) walkthroughBackdropBox.visible = false;
         if (modelRoot && presentationLayer === 'photoreal') modelRoot.visible = true;
-        controls.update();
+        if (!camAnim) controls.update();
         updateGeometryLockedLivePhoto(dt);
       }
       if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
