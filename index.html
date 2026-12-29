@@ -303,6 +303,7 @@
       position: fixed; inset: 0; background: var(--canvas-bg);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 14px; z-index: 40; padding: 28px; text-align: center;
+      transition: opacity 0.25s ease;
     }
     .spinner {
       width: 38px; height: 38px;
@@ -597,7 +598,7 @@
       document.getElementById('btn-m-clear').textContent = t.clear;
       document.getElementById('btn-lang').textContent = lang === 'fr' ? 'EN' : 'FR';
       document.getElementById('btn-unit').textContent = unit === 'ft' ? 'ft / in' : 'm';
-      updateAllMeasureLabels();
+      if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
       refreshMetaPill();
     }
 
@@ -608,7 +609,7 @@
 
     const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.04, 250);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.LinearToneMapping;
@@ -1168,14 +1169,27 @@
     }
 
     // Pointer Interaction (Floor Rings, Click-to-Walk, Surface-Aligned 3D Laser Ruler)
-    let downX = 0, downY = 0, downTime = 0;
+    let downX = 0, downY = 0, downTime = 0, isPointerDown = false, lastHoverRayTime = 0;
     renderer.domElement.addEventListener('pointerdown', (e) => {
+      isPointerDown = true;
       downX = e.clientX; downY = e.clientY; downTime = performance.now();
+      walkCursor.visible = false;
       closePopovers();
       if (measureMode) updateMeasureReticle(e.clientX, e.clientY);
     });
+    renderer.domElement.addEventListener('pointercancel', () => { isPointerDown = false; });
     renderer.domElement.addEventListener('pointermove', (e) => {
       if (!modelRoot) return;
+      // Never raycast 300k triangles while dragging the camera (keeps 60fps butter smooth!)
+      if (isPointerDown) {
+        walkCursor.visible = false;
+        return;
+      }
+      if (e.pointerType === 'touch') return;
+      const now = performance.now();
+      if (now - lastHoverRayTime < 85) return;
+      lastHoverRayTime = now;
+
       if (measureMode) {
         walkCursor.visible = false;
         updateMeasureReticle(e.clientX, e.clientY);
@@ -1192,6 +1206,7 @@
       walkCursor.visible = false;
     });
     renderer.domElement.addEventListener('pointerup', (e) => {
+      isPointerDown = false;
       if (!modelRoot) return;
       const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
       const elapsed = performance.now() - downTime;
@@ -1267,7 +1282,7 @@
           labelsRoot.appendChild(labelEl);
           measurements.push({ a, b, group: g, labelEl });
           document.getElementById('measure-text').textContent = formatMeters(a.distanceTo(b));
-          updateAllMeasureLabels();
+          if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
         }
         return;
       }
@@ -1588,9 +1603,17 @@
             obj.material = Array.isArray(obj.material) ? obj.material.map(upgradeMat) : upgradeMat(obj.material);
           });
           scene.add(modelRoot);
+          modelRoot.updateMatrixWorld(true);
+          // Fast O(1) bounding-box aggregation using precomputed geometry boxes (avoids 1-2s CPU vertex scan)
           modelBox.makeEmpty();
+          const tmpBox = new THREE.Box3();
           modelRoot.traverse((obj) => {
-            if (obj.isMesh && obj.visible) modelBox.expandByObject(obj);
+            if (!obj.isMesh || !obj.visible || !obj.geometry) return;
+            if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+            if (obj.geometry.boundingBox) {
+              tmpBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+              modelBox.union(tmpBox);
+            }
           });
           if (modelBox.isEmpty()) modelBox.setFromObject(modelRoot);
           modelBox.getCenter(modelCenter);
@@ -1599,12 +1622,24 @@
           modelRadius = Math.max(2, size.length() * 0.55);
           floorY = modelBox.min.y;
 
-          await photoPackPromise;
-          if (photoNodes.length) buildStationPucks();
-
+          // Position camera & warm-compile GPU textures BEFORE hiding overlay (zero blank delay!)
           if (params.get('view') === 'dollhouse') enterDollhouse(false);
           else enterInside(false, 0);
-          document.getElementById('loading-overlay').style.display = 'none';
+
+          renderer.compile(scene, camera);
+          renderer.render(scene, camera);
+
+          const ov = document.getElementById('loading-overlay');
+          ov.style.opacity = '0';
+          setTimeout(() => { ov.style.display = 'none'; }, 260);
+
+          // Hydrate photo pack asynchronously without blocking 3D reveal
+          photoPackPromise.then(() => {
+            if (photoNodes.length) {
+              buildStationPucks();
+              if (viewMode === 'inside' && activeStationIdx < 0) jumpToStation(0, false);
+            }
+          });
         },
         (xhr) => {
           if (xhr.total > 0) {
@@ -1741,7 +1776,7 @@
       }
       stepKeyboardWalk(dt);
       controls.update();
-      updateAllMeasureLabels();
+      if (measurements.length || (measureMode && pendingStart)) updateAllMeasureLabels();
       renderer.render(scene, camera);
     }
     requestAnimationFrame(animate);
