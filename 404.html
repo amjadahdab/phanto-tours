@@ -429,9 +429,6 @@
       </div>
     </div>
     <div class="top-actions">
-      <button class="top-icon-btn" id="btn-share" title="Share / Copy Link">
-        <svg viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-      </button>
       <button class="top-icon-btn" id="btn-fullscreen" title="Fullscreen">
         <svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
       </button>
@@ -2078,14 +2075,6 @@
       document.getElementById('val-bright').textContent = `${v}%`;
     };
 
-    document.getElementById('btn-share').onclick = async () => {
-      try {
-        if (navigator.share) await navigator.share({ title: document.title, url: window.location.href });
-        else { await navigator.clipboard.writeText(window.location.href); showToast(i18n[lang].copied); }
-      } catch (_) {
-        try { await navigator.clipboard.writeText(window.location.href); showToast(i18n[lang].copied); } catch (_) {}
-      }
-    };
     document.getElementById('btn-fullscreen').onclick = () => {
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
       else document.exitFullscreen?.();
