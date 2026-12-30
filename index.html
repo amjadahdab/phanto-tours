@@ -2017,6 +2017,9 @@
       fpYaw = Math.atan2(curD.x, -curD.z);
       fpPitch = Math.max(-1.2, Math.min(1.2, Math.asin(Math.max(-1, Math.min(1, curD.y)))));
       // Disable OrbitControls in Inside mode -> true Matterport 360° First-Person head camera!
+      // Clip any adjacent wall within 25 cm of the lens.
+      camera.near = 0.25;
+      camera.updateProjectionMatrix();
       controls.enabled = false;
       fpYawVel = 0;
       fpPitchVel = 0;
@@ -2043,6 +2046,8 @@
       photo360DomeAlpha = 0;
       walkCursor.visible = false;
       stationPucksGroup.visible = false;
+      camera.near = 0.05;
+      camera.updateProjectionMatrix();
       setActiveDock('btn-dollhouse');
       controls.enabled = true;
       controls.enablePan = true;
@@ -2071,6 +2076,8 @@
       applyPresentationAndFurnishing();
       walkCursor.visible = false;
       stationPucksGroup.visible = false;
+      camera.near = 0.05;
+      camera.updateProjectionMatrix();
       setActiveDock('btn-dollhouse');
       controls.enabled = true;
       controls.enablePan = true;
@@ -2112,8 +2119,27 @@
           return;
         }
       }
-      // Step 5: Smooth 600ms free-walk camera glide; Top-3 projectors update dynamically every frame
-      // for seamless Matterport-style depth-parallax photo cross-dissolve without fixed ring locking.
+      // Lock Walkthrough camera strictly to the nearest keyframe's exact capture pose so the
+      // lens never drifts into partition walls; user drag rotates yaw/pitch in place.
+      if (photoNodes.length > 0) {
+        let bestIdx = 0, bestD = Infinity;
+        for (let i = 0; i < photoNodes.length; i++) {
+          const n = photoNodes[i];
+          const dx = (n.pos[0] + photoPosOffset.x) - hitPoint.x;
+          const dz = (n.pos[2] + photoPosOffset.z) - hitPoint.z;
+          const d = dx * dx + dz * dz;
+          if (d < bestD) { bestD = d; bestIdx = i; }
+        }
+        const targetNode = photoNodes[bestIdx];
+        const exactPos = new THREE.Vector3(
+          targetNode.pos[0] + photoPosOffset.x,
+          targetNode.pos[1] + photoPosOffset.y,
+          targetNode.pos[2] + photoPosOffset.z
+        );
+        highlightStation(bestIdx);
+        animateFirstPersonTo(exactPos, fpYaw, fpPitch, 550, getPortraitWalkFov(targetNode.fov || 64));
+        return;
+      }
       const destPos = clampInsideBounds(new THREE.Vector3(hitPoint.x, floorY + 1.52, hitPoint.z));
       animateFirstPersonTo(destPos, fpYaw, fpPitch, 600, getPortraitWalkFov(64));
     }
@@ -3329,7 +3355,9 @@
                     }`)
                   .replace('#include <map_fragment>', `#include <map_fragment>
                     if (uWalkthroughPhotoOnly > 0.5) {
-                      // Walkthrough Mode: Real-time Top-3 multi-projector blend onto 3D LiDAR mesh
+                      // Clip any adjacent-room wall within 25 cm of the walkthrough lens
+                      if (distance(vPhantoWPos, cameraPosition) < 0.25) discard;
+                      // Walkthrough Mode: Real-time Top-3 multi-projector onto 3D LiDAR mesh (zero blurry baked atlas)
                       vec3 wn = normalize(vPhantoWNorm);
                       vec4 p0 = evalProjector(uLivePhoto0, uLiveDepth0, uSlotOn0, uSlotWeight0, uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0, uPhotoTanH0, uPhotoTanV0, vPhantoWPos, wn);
                       vec4 p1 = evalProjector(uLivePhoto1, uLiveDepth1, uSlotOn1, uSlotWeight1, uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1, uPhotoTanH1, uPhotoTanV1, vPhantoWPos, wn);
@@ -3337,9 +3365,10 @@
                       float wTot = p0.a + p1.a + p2.a;
                       if (wTot > 0.001) {
                         vec3 photoCol = (p0.rgb * p0.a + p1.rgb * p1.a + p2.rgb * p2.a) / wTot;
-                        // Smooth gap-fill fallback into mesh base color when total projector weight < 0.05
-                        float blend = smoothstep(0.0, 0.05, wTot);
-                        diffuseColor.rgb = mix(diffuseColor.rgb, photoCol, blend);
+                        diffuseColor.rgb = photoCol;
+                      } else {
+                        // Discard occluded/adjacent-room geometry not seen by any active keyframe
+                        discard;
                       }
                     }`);              };
               photoMaterials.push(basic);
