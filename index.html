@@ -1040,10 +1040,13 @@
                 vec4 a = evalBackdropProj(uLivePhoto0, uSlotOn0, uSlotWeight0, uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0, uPhotoTanH0, uPhotoTanV0, vPhantoWPos, wn);
                 vec4 b = evalBackdropProj(uLivePhoto1, uSlotOn1, uSlotWeight1, uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1, uPhotoTanH1, uPhotoTanV1, vPhantoWPos, wn);
                 vec4 c = evalBackdropProj(uLivePhoto2, uSlotOn2, uSlotWeight2, uPhotoPos2, uPhotoFwd2, uPhotoRight2, uPhotoUp2, uPhotoTanH2, uPhotoTanV2, vPhantoWPos, wn);
-                float wTot = a.a + b.a + c.a;
-                if (wTot > 0.001) {
-                  vec3 col = (a.rgb * a.a + b.rgb * b.a + c.rgb * c.a) / wTot;
-                  diffuseColor.rgb = mix(diffuseColor.rgb, col, smoothstep(0.0, 0.05, wTot));
+                float wMax = max(a.a, max(b.a, c.a));
+                if (wMax > 0.001) {
+                  float n0 = a.a / wMax; float s0 = n0 * n0 * n0 * n0;
+                  float n1 = b.a / wMax; float s1 = n1 * n1 * n1 * n1;
+                  float n2 = c.a / wMax; float s2 = n2 * n2 * n2 * n2;
+                  vec3 col = (a.rgb * s0 + b.rgb * s1 + c.rgb * s2) / (s0 + s1 + s2);
+                  diffuseColor.rgb = mix(diffuseColor.rgb, col, smoothstep(0.0, 0.015, wMax));
                 }
               }`);
         };
@@ -3349,26 +3352,35 @@
                       float fx = smoothstep(0.0, 0.08, puv.x) * smoothstep(0.0, 0.08, 1.0 - puv.x);
                       float fy = smoothstep(0.0, 0.08, puv.y) * smoothstep(0.0, 0.08, 1.0 - puv.y);
                       float edgeFeather = fx * fy;
+                      // Reject wrong-side / opposite-room photos whose ray disagrees with viewer camera
+                      vec3 viewerDir = normalize(wPos - cameraPosition);
+                      float rayAgree = dot(normalize(d), viewerDir);
+                      if (rayAgree < 0.45) return vec4(0.0);
                       float viewAlign = max(0.15, dot(normalize(d), cFwd));
-                      float w = slotW * edgeFeather * facing * facing * viewAlign;
+                      // Distance preference: strongly favor photos captured closest to the current standpoint
+                      float camProx = 1.0 / (0.15 + distance(cPos, cameraPosition));
+                      float w = slotW * edgeFeather * facing * viewAlign * rayAgree * camProx;
                       return vec4(texture2D(pTex, puv).rgb, w);
                     }`)
                   .replace('#include <map_fragment>', `#include <map_fragment>
                     if (uWalkthroughPhotoOnly > 0.5) {
                       // Clip any adjacent-room wall within 25 cm of the walkthrough lens
                       if (distance(vPhantoWPos, cameraPosition) < 0.25) discard;
-                      // Walkthrough Mode: Real-time Top-3 multi-projector onto 3D LiDAR mesh (zero blurry baked atlas)
+                      // Walkthrough Mode: Sharp dominant-winner multi-projector (zero double-image ghosting)
                       vec3 wn = normalize(vPhantoWNorm);
                       vec4 p0 = evalProjector(uLivePhoto0, uLiveDepth0, uSlotOn0, uSlotWeight0, uPhotoPos0, uPhotoFwd0, uPhotoRight0, uPhotoUp0, uPhotoTanH0, uPhotoTanV0, vPhantoWPos, wn);
                       vec4 p1 = evalProjector(uLivePhoto1, uLiveDepth1, uSlotOn1, uSlotWeight1, uPhotoPos1, uPhotoFwd1, uPhotoRight1, uPhotoUp1, uPhotoTanH1, uPhotoTanV1, vPhantoWPos, wn);
                       vec4 p2 = evalProjector(uLivePhoto2, uLiveDepth2, uSlotOn2, uSlotWeight2, uPhotoPos2, uPhotoFwd2, uPhotoRight2, uPhotoUp2, uPhotoTanH2, uPhotoTanV2, vPhantoWPos, wn);
-                      float wTot = p0.a + p1.a + p2.a;
-                      if (wTot > 0.001) {
-                        vec3 photoCol = (p0.rgb * p0.a + p1.rgb * p1.a + p2.rgb * p2.a) / wTot;
-                        diffuseColor.rgb = photoCol;
-                      } else {
-                        // Discard occluded/adjacent-room geometry not seen by any active keyframe
-                        discard;
+                      float wMax = max(p0.a, max(p1.a, p2.a));
+                      if (wMax > 0.001) {
+                        // Power-4 sharpening: 100% single crisp photo in interior (zero duplication),
+                        // smooth crossfade ONLY where two photos tie right at a border.
+                        float n0 = p0.a / wMax; float s0 = n0 * n0 * n0 * n0;
+                        float n1 = p1.a / wMax; float s1 = n1 * n1 * n1 * n1;
+                        float n2 = p2.a / wMax; float s2 = n2 * n2 * n2 * n2;
+                        float sTot = s0 + s1 + s2;
+                        vec3 photoCol = (p0.rgb * s0 + p1.rgb * s1 + p2.rgb * s2) / sTot;
+                        diffuseColor.rgb = mix(diffuseColor.rgb, photoCol, smoothstep(0.0, 0.015, wMax));
                       }
                     }`);              };
               photoMaterials.push(basic);
